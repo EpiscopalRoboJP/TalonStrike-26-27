@@ -1,39 +1,37 @@
 package org.firstinspires.ftc.teamcode;
 
-import com.acmerobotics.roadrunner.ParallelAction;
 import com.acmerobotics.roadrunner.SequentialAction;
 import com.acmerobotics.roadrunner.ftc.Actions;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 
 /**
- * Autonomous: shoot the preloaded pollen from the start spot, then park in the Loading Zone.
- * Driving uses Road Runner. Position comes from the three dead-wheel pods on FL, BR, and BL.
+ * Simple autonomous: shoot the preload, leave the audience wall, then park in
+ * the red loading zone. No A1 sweep and no second volley.
  *
- * No driver input after the opmode is selected. Heading stays pointed at the audience.
+ * This is the original BiobuzzAuto route: back to the shot spot, volley, tuck
+ * toward the red wall, back up the park lane, strafe into the loading zone,
+ * then back off the wall so it is not touching.
  *
  * Place the robot on the red side, touching the audience wall, facing the
- * audience. The route and drive limits live in AutoProfile, which MeepMeep reads too.
- * Flywheel, intake, and gate timing live in BiobuzzMechanisms, shared with teleop.
- * The gate feeds each shot and the chassis jostles between shots.
- * RGB and RGB2 follow teleop: purple while the launcher spins, green while the
- * intake runs, yellow while a wheel is commanded, and green on RGB2 once the
- * encoder holds shoot speed.
- * Feedforward and dead-wheel geometry in MecanumDrive.PARAMS are still placeholders
- * until the tuning opmodes have been run.
+ * audience. Position comes from the three dead-wheel pods on FL, BR, and BL.
+ * Flywheel, intake, and gate timing live in BiobuzzMechanisms, shared with
+ * teleop. The launcher and intake stay on while the gate ticks forward and
+ * reverses on the alternate ticks.
+ *
+ * Once parked, BiobuzzAutoBase holds party lights until the 30 s mark.
  */
 @Autonomous(name = "BiobuzzAuto", group = "TeamCode", preselectTeleOp = "BiobuzzTeleop")
 public class BiobuzzAuto extends BiobuzzAutoBase {
     @Override
     protected void runAuto() {
-        Actions.runBlocking(new ParallelAction(
-                // deployJavelin(),
-                new SequentialAction(
-                        driveTo(AutoProfile.shootPose(), "approach", false, true, false),
-                        shoot("shoot"),
-                        driveTo(AutoProfile.afterLeftPose(), "park", false, true, false),
-                        driveTo(AutoProfile.parkPose(), "park", false, true, false),
-                        driveTo(AutoProfile.fullParkPose(), "park", true, true, false)
-                )
+        Actions.runBlocking(new SequentialAction(
+                driveTo(AutoProfile.shootPose(), "approach", false, true, false),
+                shoot("shoot"),
+                        driveTo(AutoProfile.afterLeftPose(), "off wall", false, true, false),
+                        driveTo(AutoProfile.parkSafeApproachPose(), "park", false, true, false),
+                        driveTo(AutoProfile.parkLanePose(), "park", false, true, false),
+                        driveTo(AutoProfile.fullParkPose(), "park", false, true, false),
+                        driveTo(AutoProfile.parkBackoffPose(), "park", true, true, false)
         ));
     }
 }

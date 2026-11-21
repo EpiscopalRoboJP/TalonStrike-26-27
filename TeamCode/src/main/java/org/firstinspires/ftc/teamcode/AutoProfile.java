@@ -6,25 +6,28 @@ import com.acmerobotics.roadrunner.TrajectoryActionBuilder;
 import com.acmerobotics.roadrunner.Vector2d;
 
 /**
- * Motion limits and the autonomous route. MecanumDrive and MeepMeepTesting both
+ * Motion limits and the autonomous routes. MecanumDrive and MeepMeepTesting both
  * read this class, so a change here is what the robot and the simulator run.
  *
  * Field frame: origin at center, +X toward blue, +Y away from the audience,
  * heading 0 faces +X and positive heading is counter-clockwise. On the robot,
  * forward is along the heading and left is 90 degrees counter-clockwise.
  *
- * Red starts against the audience wall, facing it. The route backs up
- * 0.5 tile, shoots toward the audience, strafes 1.25 tiles toward the red
- * wall, backs up 3 tiles, then strafes 0.1 tile into the red loading zone.
+ * Two routes are built from the same start pose:
+ *   BiobuzzAuto        shoot, then back one tile off the audience wall.
+ *   BiobuzzAutoPollen  shoot, sweep A1's audience wall with the back intake,
+ *                      then ram the red wall and back off into the loading zone.
  *
- * The pollen cycle shoots that preload, then sweeps tile A1 along the
- * audience wall. The intake is on the back, half a robot wide, so the
- * robot turns to +90 deg and bumps the wall at stations spaced within
- * that width. It then returns to the shoot pose and parks as above.
+ * The file is laid out as: limits, field geometry, start pose, tunables,
+ * shot timing, named poses, route builders, and small helpers.
  */
 public final class AutoProfile {
     private AutoProfile() {
     }
+
+    // ---------------------------------------------------------------------
+    // Drive limits, shared with MecanumDrive and MeepMeep
+    // ---------------------------------------------------------------------
 
     public static final double MAX_WHEEL_VEL = 50.0;
     public static final double MIN_PROFILE_ACCEL = -30.0;
@@ -33,52 +36,106 @@ public final class AutoProfile {
     public static final double MAX_ANG_ACCEL = Math.PI;
     public static final double TRACK_WIDTH_IN = 12.0;
 
+    // ---------------------------------------------------------------------
+    // Field geometry
+    // ---------------------------------------------------------------------
+
     public static final double TILE_IN = 24.0;
     public static final double ROBOT_IN = 18.0;
     public static final double HALF_FIELD_IN = 72.0;
 
-    // 1.5 tiles toward the red wall from here puts an 18 in robot against that wall.
+    /** Robot center when its 18 in body is flush against a wall. */
+    public static final double WALL_FLUSH_IN = HALF_FIELD_IN - ROBOT_IN / 2.0;
+
+    /** Back-facing intake is half the robot wide. */
+    public static final double INTAKE_WIDTH_IN = ROBOT_IN / 2.0;
+
+    /** Heading that points the back-mounted intake at the audience wall. */
+    public static final double SWEEP_HEADING = Math.PI / 2.0;
+
+    // ---------------------------------------------------------------------
+    // Start pose: center of C1's audience wall at x = -10, facing the audience
+    // ---------------------------------------------------------------------
+
     public static final Pose2d START = new Pose2d(
-            -HALF_FIELD_IN + ROBOT_IN / 2.0 + 1.5 * TILE_IN,
-            -HALF_FIELD_IN + ROBOT_IN / 2.0,
+            -10.0,
+            -WALL_FLUSH_IN,
             -Math.PI / 2.0);
 
-    // Route offsets exposed in FTC Dashboard via TuningOpModes.
-    // Robot frame: +forward is along heading (toward audience at start),
-    // +left is 90 deg CCW (toward blue wall at start; negative is toward red wall).
-    public static double SHOOT_FORWARD_TILES = -0.5;
+    // ---------------------------------------------------------------------
+    // Tunables, exposed in FTC Dashboard and persisted by AutoTuningStore
+    // Robot frame: +forward is along heading (toward the audience at start),
+    // +left is 90 deg CCW (toward blue; negative is toward the red wall).
+    // ---------------------------------------------------------------------
+
+    public static double SHOOT_FORWARD_TILES = 0.0;
     public static double SHOOT_LEFT_TILES = 0.0;
     public static double SHOOT_HEADING_OFFSET_DEG = 0.0;
-    public static double TUCK_FORWARD_IN = -0.4;
-    public static double TUCK_LEFT_TILES = -1.25;
-    public static double PARK_FORWARD_TILES = -3.0;
-    public static double FULL_PARK_LEFT_TILES = -0.1;
 
-    public static double SPINUP_SECONDS = 1.5;
-    public static double FEED_PULSE_SECONDS = 0.4;
-    public static double INTAKE_INDEX_SECONDS = 0.6;
-    public static double BETWEEN_SHOTS_SECONDS = 0.2;
-    public static int SHOT_COUNT = 4;
+    /** Straight off the audience wall after the volley, before heading to park. */
+    public static double OFF_WALL_TILES = 1.0;
 
-    // Back-facing intake is half the robot. A1's audience wall is y = -72.
-    public static final double INTAKE_WIDTH_IN = ROBOT_IN / 2.0;
-    public static final double SWEEP_HEADING = Math.PI / 2.0;
-    public static final double WALL_CONTACT_Y = -HALF_FIELD_IN + ROBOT_IN / 2.0;
+    /** Field y of the park lane. The robot crosses to the red wall at this y. */
+    public static double PARK_LANE_Y = 21.0;
+
+    /**
+     * Field x the robot travels up at, away from the red wall. The hive spans
+     * x = -24..24, so an 18 in robot needs its center at x <= -33 to clear it.
+     * -40 keeps 7 in of margin and 23 in off the red wall.
+     */
+    public static double PARK_SAFE_X = -40.0;
+
+    /**
+     * The route keeps every leg axis-aligned so nothing cuts a corner:
+     *   shoot spot -> one tile off the audience wall (straight back in y)
+     *   -> sideways to PARK_SAFE_X (still below the hive)
+     *   -> straight up in y to the park lane
+     *   -> sideways into the red wall (the only wall contact)
+     *   -> straight back off the wall
+     */
+
+    /** Red wall at x = -72, so a flush robot center sits at x = -63. */
+    public static double PARK_WALL_X = -WALL_FLUSH_IN;
+
+    /** After the slam, back off this many tiles so it is not touching. */
+    public static double PARK_BACKOFF_TILES = 0.2;
+
+    // A1 sweep: audience wall of the bottom-left tile is y = -72.
+    public static final double WALL_CONTACT_Y = -WALL_FLUSH_IN;
     public static final double SWEEP_CLEARANCE_IN = 9.0;
     public static final double SWEEP_STANDOFF_Y = WALL_CONTACT_Y + SWEEP_CLEARANCE_IN;
-    public static final double A1_MIN_CENTER_X = -HALF_FIELD_IN + ROBOT_IN / 2.0;
+    public static final double A1_MIN_CENTER_X = -WALL_FLUSH_IN;
     public static final double A1_MAX_CENTER_X = -HALF_FIELD_IN + TILE_IN - INTAKE_WIDTH_IN / 2.0;
     public static double BUMP_HOLD_SECONDS = 0.35;
+
+    // ---------------------------------------------------------------------
+    // Shot timing: launcher and intake run together while the gate ticks
+    // ---------------------------------------------------------------------
+
+    public static double SPINUP_SECONDS = 1.5;
+    public static double GATE_TICK_ON_SECONDS = 0.3;
+    public static double GATE_TICK_OFF_SECONDS = 0.3;
+    public static int GATE_TICK_COUNT = 15;
+
+    /** Both autos idle in party colors until this many seconds have elapsed. */
+    public static double PARTY_UNTIL_SECONDS = 30.0;
 
     // Road Runner refuses a profile whose length is 0.
     public static final double MIN_TURN_RAD = Math.toRadians(0.5);
     public static final double MIN_MOVE_IN = 0.25;
 
+    /**
+     * Wall time one volley takes on the robot. MeepMeep uses it for the drawn
+     * wait, so it must match the tick loop in BiobuzzAutoBase.shoot.
+     */
     public static double shootSeconds() {
         return SPINUP_SECONDS
-                + SHOT_COUNT * FEED_PULSE_SECONDS
-                + Math.max(0, SHOT_COUNT - 1) * (INTAKE_INDEX_SECONDS + BETWEEN_SHOTS_SECONDS);
+                + Math.max(0, GATE_TICK_COUNT) * (GATE_TICK_ON_SECONDS + GATE_TICK_OFF_SECONDS);
     }
+
+    // ---------------------------------------------------------------------
+    // Named poses, each resolved against START
+    // ---------------------------------------------------------------------
 
     public static Pose2d shootPose() {
         return shootPose(START);
@@ -88,14 +145,23 @@ public final class AutoProfile {
         return afterLeftPose(START);
     }
 
-    public static Pose2d parkPose() {
-        return parkPose(START);
-    }
-
     public static Pose2d fullParkPose() {
         return fullParkPose(START);
     }
 
+    public static Pose2d parkLanePose() {
+        return parkLanePose(START);
+    }
+
+    public static Pose2d parkSafeApproachPose() {
+        return parkSafeApproachPose(START);
+    }
+
+    public static Pose2d parkBackoffPose() {
+        return parkBackoffPose(START);
+    }
+
+    /** Where the volley is fired. The offsets let the shot spot be nudged live. */
     public static Pose2d shootPose(Pose2d start) {
         Pose2d shifted = offset(start, SHOOT_FORWARD_TILES * TILE_IN, SHOOT_LEFT_TILES * TILE_IN);
         return new Pose2d(
@@ -104,37 +170,121 @@ public final class AutoProfile {
                 wrap(shifted.heading.toDouble() + Math.toRadians(SHOOT_HEADING_OFFSET_DEG)));
     }
 
+    /**
+     * One tile straight off the audience wall, heading unchanged. This is the
+     * move right after the volley, before the robot heads for park.
+     */
     public static Pose2d afterLeftPose(Pose2d start) {
-        Pose2d shootPosWithStartHeading = offset(
-                start, SHOOT_FORWARD_TILES * TILE_IN, SHOOT_LEFT_TILES * TILE_IN);
-        return offset(shootPosWithStartHeading, TUCK_FORWARD_IN, TUCK_LEFT_TILES * TILE_IN);
-    }
-
-    public static Pose2d parkPose(Pose2d start) {
-        return offset(afterLeftPose(start), PARK_FORWARD_TILES * TILE_IN, 0.0);
-    }
-
-    public static Pose2d fullParkPose(Pose2d start) {
-        return offset(parkPose(start), 0.0, FULL_PARK_LEFT_TILES * TILE_IN);
+        return offset(shootPose(start), -OFF_WALL_TILES * TILE_IN, 0.0);
     }
 
     /**
-     * Back up half a tile, wait out the pollen shots while facing the audience,
-     * strafe toward the red wall, back up, then strafe into the loading zone.
-     * The builder must already be started at {@code start}.
+     * Clear-of-the-wall lane point at the park y. The robot comes up here,
+     * then makes the single move to the wall that is the slam.
      */
-    public static Action buildAuto(TrajectoryActionBuilder builder, Pose2d start) {
+    public static Pose2d parkLanePose(Pose2d start) {
+        return new Pose2d(PARK_SAFE_X, PARK_LANE_Y, shootPose(start).heading.toDouble());
+    }
+
+    /**
+     * Sliding point at PARK_SAFE_X but still at the off-wall y, below the hive.
+     * Strafing here before going up keeps the whole approach axis-aligned.
+     */
+    public static Pose2d parkSafeApproachPose(Pose2d start) {
+        return new Pose2d(
+                PARK_SAFE_X,
+                afterLeftPose(start).position.y,
+                shootPose(start).heading.toDouble());
+    }
+
+    /** Flush against the red wall at the park lane y. This is the slam. */
+    public static Pose2d fullParkPose(Pose2d start) {
+        return new Pose2d(PARK_WALL_X, PARK_LANE_Y, shootPose(start).heading.toDouble());
+    }
+
+    /** Backed PARK_BACKOFF_TILES off the red wall. This is where both autos stop. */
+    public static Pose2d parkBackoffPose(Pose2d start) {
+        Pose2d flush = fullParkPose(start);
+        return new Pose2d(
+                flush.position.x + PARK_BACKOFF_TILES * TILE_IN,
+                flush.position.y,
+                flush.heading.toDouble());
+    }
+
+    /** Line-up point one clearance off the audience wall at a given station. */    public static Pose2d sweepStandoffPose(double stationX) {
+        return new Pose2d(stationX, SWEEP_STANDOFF_Y, SWEEP_HEADING);
+    }
+
+    /** Back of the robot touching the audience wall at a given station. */
+    public static Pose2d sweepWallPose(double stationX) {
+        return new Pose2d(stationX, WALL_CONTACT_Y, SWEEP_HEADING);
+    }
+
+    // ---------------------------------------------------------------------
+    // Routes, drawn by MeepMeep
+    // ---------------------------------------------------------------------
+
+    /**
+     * Shoot the preload, pull one tile off the audience wall, strafe clear of
+     * the hive, run up the safe lane, slam the red wall once, then back off.
+     * Every leg is axis-aligned. Mirrors BiobuzzAuto. The builder must already
+     * be started at {@code start}.
+     */
+    public static Action buildSimpleAuto(TrajectoryActionBuilder builder, Pose2d start) {
         Pose2d shoot = shootPose(start);
-        Pose2d tucked = afterLeftPose(start);
-        Pose2d park = parkPose(start);
+        Pose2d offWall = afterLeftPose(start);
+        Pose2d safe = parkSafeApproachPose(start);
+        Pose2d lane = parkLanePose(start);
         Pose2d fullPark = fullParkPose(start);
+        Pose2d backoff = parkBackoffPose(start);
         builder = append(builder, start, shoot.position, shoot.heading.toDouble());
         builder = builder.waitSeconds(shootSeconds());
-        builder = append(builder, shoot, tucked.position, tucked.heading.toDouble());
-        builder = append(builder, tucked, park.position, park.heading.toDouble());
-        builder = append(builder, park, fullPark.position, fullPark.heading.toDouble());
+        builder = append(builder, shoot, offWall.position, offWall.heading.toDouble());
+        builder = append(builder, offWall, safe.position, safe.heading.toDouble());
+        builder = append(builder, safe, lane.position, lane.heading.toDouble());
+        builder = append(builder, lane, fullPark.position, fullPark.heading.toDouble());
+        builder = append(builder, fullPark, backoff.position, backoff.heading.toDouble());
         return builder.build();
     }
+
+    /**
+     * Shoot the preload, bump along A1's audience wall, then ram the red wall
+     * and back off. Mirrors BiobuzzAutoPollen. The open-loop press at the wall is
+     * the wait here; the robot applies the backup power itself.
+     */
+    public static Action buildPollenCycleAuto(TrajectoryActionBuilder builder, Pose2d start) {
+        Pose2d shoot = shootPose(start);
+        builder = append(builder, start, shoot.position, shoot.heading.toDouble());
+        builder = builder.waitSeconds(shootSeconds());
+
+        Pose2d cursor = shoot;
+        double[] stations = sweepStationXs();
+        for (int i = 0; i < stations.length; i++) {
+            Pose2d standoff = sweepStandoffPose(stations[i]);
+            Pose2d wall = sweepWallPose(stations[i]);
+            builder = append(builder, cursor, standoff.position, standoff.heading.toDouble());
+            builder = append(builder, standoff, wall.position, wall.heading.toDouble());
+            builder = builder.waitSeconds(Math.max(0.0, BUMP_HOLD_SECONDS));
+            builder = append(builder, wall, standoff.position, standoff.heading.toDouble());
+            cursor = standoff;
+        }
+
+        Pose2d offWall = afterLeftPose(start);
+        Pose2d safe = parkSafeApproachPose(start);
+        Pose2d lane = parkLanePose(start);
+        Pose2d fullPark = fullParkPose(start);
+        Pose2d backoff = parkBackoffPose(start);
+        builder = append(builder, cursor, offWall.position, offWall.heading.toDouble());
+        builder = append(builder, offWall, safe.position, safe.heading.toDouble());
+        builder = append(builder, safe, lane.position, lane.heading.toDouble());
+        builder = append(builder, lane, fullPark.position, fullPark.heading.toDouble());
+        builder = append(builder, fullPark, backoff.position, backoff.heading.toDouble());
+        return builder.build();
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
 
     /**
      * Centers along A1's audience wall, from the blue side of the tile toward
@@ -156,45 +306,6 @@ public final class AutoProfile {
             xs[i] = A1_MAX_CENTER_X - step * i;
         }
         return xs;
-    }
-
-    public static Pose2d sweepStandoffPose(double stationX) {
-        return new Pose2d(stationX, SWEEP_STANDOFF_Y, SWEEP_HEADING);
-    }
-
-    public static Pose2d sweepWallPose(double stationX) {
-        return new Pose2d(stationX, WALL_CONTACT_Y, SWEEP_HEADING);
-    }
-
-    /**
-     * Shoot the preload, bump along A1's audience wall, shoot again, then park.
-     * The builder must already be started at {@code start}. The open-loop press
-     * at the wall is the wait here; the robot applies the backup power itself.
-     */
-    public static Action buildPollenCycleAuto(TrajectoryActionBuilder builder, Pose2d start) {
-        Pose2d shoot = shootPose(start);
-        builder = append(builder, start, shoot.position, shoot.heading.toDouble());
-        builder = builder.waitSeconds(shootSeconds());
-        Pose2d cursor = shoot;
-        double[] stations = sweepStationXs();
-        for (int i = 0; i < stations.length; i++) {
-            Pose2d standoff = sweepStandoffPose(stations[i]);
-            Pose2d wall = sweepWallPose(stations[i]);
-            builder = append(builder, cursor, standoff.position, standoff.heading.toDouble());
-            builder = append(builder, standoff, wall.position, wall.heading.toDouble());
-            builder = builder.waitSeconds(Math.max(0.0, BUMP_HOLD_SECONDS));
-            builder = append(builder, wall, standoff.position, standoff.heading.toDouble());
-            cursor = standoff;
-        }
-        builder = append(builder, cursor, shoot.position, shoot.heading.toDouble());
-        builder = builder.waitSeconds(shootSeconds());
-        Pose2d tucked = afterLeftPose(start);
-        Pose2d park = parkPose(start);
-        Pose2d fullPark = fullParkPose(start);
-        builder = append(builder, shoot, tucked.position, tucked.heading.toDouble());
-        builder = append(builder, tucked, park.position, park.heading.toDouble());
-        builder = append(builder, park, fullPark.position, fullPark.heading.toDouble());
-        return builder.build();
     }
 
     private static Pose2d offset(Pose2d pose, double forwardIn, double leftIn) {

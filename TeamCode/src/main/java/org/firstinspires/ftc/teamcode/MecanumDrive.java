@@ -64,8 +64,11 @@ public final class MecanumDrive {
 
         // ForwardPushTest: 24323 ticks over the default 48 in push.
         public double inPerTick = 48.0 / 24323.0;
-        // LateralRampLogger slope, using the forward-ramp kS and kV below.
-        public double lateralInPerTick = 0.0016497497762143296;
+        // Measured with the dead-wheel debugger: the perpendicular pod logged
+        // 63000 ticks crossing the 144 in field width flush against both walls.
+        // An 18 in robot spans 18 in of that, so the pod traveled 126 in.
+        // 126 / 63000 = 0.002. About 21% wider than the LateralRampLogger slope.
+        public double lateralInPerTick = 0.002;
         // Placeholder span between the drive wheels. Replace with the AngularRampLogger result.
         public double trackWidthTicks = AutoProfile.TRACK_WIDTH_IN / inPerTick;
 

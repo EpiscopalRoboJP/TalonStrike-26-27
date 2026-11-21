@@ -46,16 +46,16 @@ public final class AutoTuningStore {
                 AutoProfile.SHOOT_FORWARD_TILES = profile.optDouble("SHOOT_FORWARD_TILES", AutoProfile.SHOOT_FORWARD_TILES);
                 AutoProfile.SHOOT_LEFT_TILES = profile.optDouble("SHOOT_LEFT_TILES", AutoProfile.SHOOT_LEFT_TILES);
                 AutoProfile.SHOOT_HEADING_OFFSET_DEG = profile.optDouble("SHOOT_HEADING_OFFSET_DEG", AutoProfile.SHOOT_HEADING_OFFSET_DEG);
-                AutoProfile.TUCK_FORWARD_IN = profile.optDouble("TUCK_FORWARD_IN", AutoProfile.TUCK_FORWARD_IN);
-                AutoProfile.TUCK_LEFT_TILES = profile.optDouble("TUCK_LEFT_TILES", AutoProfile.TUCK_LEFT_TILES);
-                AutoProfile.PARK_FORWARD_TILES = profile.optDouble("PARK_FORWARD_TILES", AutoProfile.PARK_FORWARD_TILES);
-                AutoProfile.FULL_PARK_LEFT_TILES = profile.optDouble("FULL_PARK_LEFT_TILES", AutoProfile.FULL_PARK_LEFT_TILES);
+                AutoProfile.OFF_WALL_TILES = profile.optDouble("OFF_WALL_TILES", AutoProfile.OFF_WALL_TILES);
+                AutoProfile.PARK_LANE_Y = profile.optDouble("PARK_LANE_Y", AutoProfile.PARK_LANE_Y);
+                AutoProfile.PARK_SAFE_X = profile.optDouble("PARK_SAFE_X", AutoProfile.PARK_SAFE_X);
+                AutoProfile.PARK_BACKOFF_TILES = profile.optDouble("PARK_BACKOFF_TILES", AutoProfile.PARK_BACKOFF_TILES);
                 AutoProfile.SPINUP_SECONDS = profile.optDouble("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
-                AutoProfile.FEED_PULSE_SECONDS = profile.optDouble("FEED_PULSE_SECONDS", AutoProfile.FEED_PULSE_SECONDS);
-                AutoProfile.INTAKE_INDEX_SECONDS = profile.optDouble("INTAKE_INDEX_SECONDS", AutoProfile.INTAKE_INDEX_SECONDS);
-                AutoProfile.BETWEEN_SHOTS_SECONDS = profile.optDouble("BETWEEN_SHOTS_SECONDS", AutoProfile.BETWEEN_SHOTS_SECONDS);
-                AutoProfile.SHOT_COUNT = profile.optInt("SHOT_COUNT", AutoProfile.SHOT_COUNT);
+                AutoProfile.GATE_TICK_ON_SECONDS = profile.optDouble("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
+                AutoProfile.GATE_TICK_OFF_SECONDS = profile.optDouble("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
+                AutoProfile.GATE_TICK_COUNT = profile.optInt("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
                 AutoProfile.BUMP_HOLD_SECONDS = profile.optDouble("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
+                AutoProfile.PARTY_UNTIL_SECONDS = profile.optDouble("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
             }
 
             JSONObject auto = root.optJSONObject("biobuzzAuto");
@@ -69,6 +69,7 @@ public final class AutoTuningStore {
                 BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS = auto.optDouble("SWEEP_CUTOFF_SECONDS", BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS);
                 BiobuzzMechanisms.BUMP_BACK_POWER = auto.optDouble("BUMP_BACK_POWER", BiobuzzMechanisms.BUMP_BACK_POWER);
                 BiobuzzMechanisms.JOSTLE_POWER = auto.optDouble("JOSTLE_POWER", BiobuzzMechanisms.JOSTLE_POWER);
+                BiobuzzMechanisms.GATE_REVERSE_SECONDS = auto.optDouble("GATE_REVERSE_SECONDS", BiobuzzMechanisms.GATE_REVERSE_SECONDS);
             }
 
             JSONObject drive = root.optJSONObject("mecanumDrive");
@@ -116,16 +117,16 @@ public final class AutoTuningStore {
             profile.put("SHOOT_FORWARD_TILES", AutoProfile.SHOOT_FORWARD_TILES);
             profile.put("SHOOT_LEFT_TILES", AutoProfile.SHOOT_LEFT_TILES);
             profile.put("SHOOT_HEADING_OFFSET_DEG", AutoProfile.SHOOT_HEADING_OFFSET_DEG);
-            profile.put("TUCK_FORWARD_IN", AutoProfile.TUCK_FORWARD_IN);
-            profile.put("TUCK_LEFT_TILES", AutoProfile.TUCK_LEFT_TILES);
-            profile.put("PARK_FORWARD_TILES", AutoProfile.PARK_FORWARD_TILES);
-            profile.put("FULL_PARK_LEFT_TILES", AutoProfile.FULL_PARK_LEFT_TILES);
+            profile.put("OFF_WALL_TILES", AutoProfile.OFF_WALL_TILES);
+            profile.put("PARK_LANE_Y", AutoProfile.PARK_LANE_Y);
+            profile.put("PARK_SAFE_X", AutoProfile.PARK_SAFE_X);
+            profile.put("PARK_BACKOFF_TILES", AutoProfile.PARK_BACKOFF_TILES);
             profile.put("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
-            profile.put("FEED_PULSE_SECONDS", AutoProfile.FEED_PULSE_SECONDS);
-            profile.put("INTAKE_INDEX_SECONDS", AutoProfile.INTAKE_INDEX_SECONDS);
-            profile.put("BETWEEN_SHOTS_SECONDS", AutoProfile.BETWEEN_SHOTS_SECONDS);
-            profile.put("SHOT_COUNT", AutoProfile.SHOT_COUNT);
+            profile.put("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
+            profile.put("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
+            profile.put("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
             profile.put("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
+            profile.put("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
 
             JSONObject auto = new JSONObject();
             auto.put("FLYWHEEL_POWER_MOD", BiobuzzMechanisms.FLYWHEEL_POWER_MOD);
@@ -137,6 +138,7 @@ public final class AutoTuningStore {
             auto.put("SWEEP_CUTOFF_SECONDS", BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS);
             auto.put("BUMP_BACK_POWER", BiobuzzMechanisms.BUMP_BACK_POWER);
             auto.put("JOSTLE_POWER", BiobuzzMechanisms.JOSTLE_POWER);
+            auto.put("GATE_REVERSE_SECONDS", BiobuzzMechanisms.GATE_REVERSE_SECONDS);
 
             MecanumDrive.Params p = MecanumDrive.PARAMS;
             JSONObject drive = new JSONObject();

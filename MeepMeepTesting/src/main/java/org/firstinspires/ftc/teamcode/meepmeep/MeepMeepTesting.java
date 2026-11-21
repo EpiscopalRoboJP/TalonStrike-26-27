@@ -15,7 +15,8 @@ import javax.imageio.ImageIO;
 
 /**
  * Desktop preview of the autonomous routes. Run with {@code gradlew :MeepMeepTesting:run}.
- * That draws the pollen cycle. Pass {@code park} to draw BiobuzzAuto instead.
+ * Which route is drawn is the single {@code ROUTE} enum value below, so switching
+ * between BiobuzzAuto and BiobuzzAutoPollen is one line.
  *
  * Constraints and the route come from AutoProfile, which MecanumDrive also uses.
  * MeepMeep brakes at {@code -maxAccel}. The robot's min accel is
@@ -23,8 +24,14 @@ import javax.imageio.ImageIO;
  * than the one drawn here.
  */
 public final class MeepMeepTesting {
-    // Pass "park" to draw BiobuzzAuto. Anything else draws the pollen cycle.
-    private static final boolean PREVIEW_POLLEN_CYCLE = true;
+    /** Change this one line to switch which auto is drawn. */
+    private enum Route {
+        SIMPLE,
+        FULL
+    }
+
+    // SIMPLE draws BiobuzzAuto, FULL draws BiobuzzAutoPollen.
+    private static final Route ROUTE = Route.SIMPLE;
 
     private MeepMeepTesting() {
     }
@@ -46,17 +53,9 @@ public final class MeepMeepTesting {
                         AutoProfile.TRACK_WIDTH_IN)
                 .build();
 
-        boolean pollen = PREVIEW_POLLEN_CYCLE;
-        for (String arg : args) {
-            if ("park".equals(arg)) {
-                pollen = false;
-            } else if ("pollen".equals(arg)) {
-                pollen = true;
-            }
-        }
-        Action route = pollen
-                ? AutoProfile.buildPollenCycleAuto(bot.getDrive().actionBuilder(start), start)
-                : AutoProfile.buildAuto(bot.getDrive().actionBuilder(start), start);
+        Action route = ROUTE == Route.SIMPLE
+                ? AutoProfile.buildSimpleAuto(bot.getDrive().actionBuilder(start), start)
+                : AutoProfile.buildPollenCycleAuto(bot.getDrive().actionBuilder(start), start);
         bot.runAction(route);
 
         meepMeep.setBackground(loadBiobuzzField())

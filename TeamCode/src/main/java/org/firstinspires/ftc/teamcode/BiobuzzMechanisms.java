@@ -39,6 +39,10 @@ public final class BiobuzzMechanisms {
     public static double BUMP_BACK_POWER = 0.28;
     public static double JOSTLE_POWER = 0.22;
 
+    // How long the gate runs backward on an alternating tick. Just a nudge to
+    // break a jam, not a full pulse.
+    public static double GATE_REVERSE_SECONDS = 0.10;
+
     public static boolean SAVE_TUNING_TO_HUB = false;
     public static boolean CLEAR_SAVED_TUNING = false;
 

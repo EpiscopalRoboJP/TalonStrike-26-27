@@ -19,14 +19,12 @@ import static com.acmerobotics.roadrunner.Actions.now;
 
 /**
  * Shared autonomous runner. Subclasses only choose the route.
- * Shooting feeds with the gate, indexes with the intake, and jostles between shots.
+ * Shooting runs the launcher and intake together while the gate ticks on and off.
  * The A1 sweep backs the intake into the audience wall, then pulls clear.
  */
 public abstract class BiobuzzAutoBase extends LinearOpMode {
     private static final int PHASE_SPINUP = 0;
-    private static final int PHASE_FEED = 1;
-    private static final int PHASE_INDEX = 2;
-    private static final int PHASE_JOSTLE = 3;
+    private static final int PHASE_TICK = 1;
 
     // Full deploy stroke from BiobuzzTeleop. Longer than this stalls the servo at the stop.
     private static final double JAVELIN_RUN_SECONDS = 13.0;
@@ -65,10 +63,39 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         autoTimer.reset();
         drive.localizer.setPose(AutoProfile.START);
         runAuto();
+        celebrate();
         stopActuators();
     }
 
     protected abstract void runAuto();
+
+    /**
+     * After the route, sit in party colors until PARTY_UNTIL_SECONDS so the
+     * lights keep showing off without moving the robot.
+     */
+    private void celebrate() {
+        if (indicator == null) {
+            return;
+        }
+        stage = "party";
+        while (opModeIsActive() && autoTimer.seconds() < AutoProfile.PARTY_UNTIL_SECONDS) {
+            laucher.setPower(0);
+            intake.setPower(0);
+            gate.setPower(0);
+            drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
+            drive.updatePoseEstimate();
+            indicator.update(
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true);
+            updateTelemetry();
+        }
+    }
 
     private void initHardware() {
         intake = hardwareMap.get(CRServo.class, "Intake");
@@ -193,15 +220,18 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     }
 
     /**
-     * Spin up (or until the encoder holds speed), then for each pollen: gate forward,
-     * intake index, and a symmetric forward/back jostle. The jostle uses the
-     * between-shots window. Cut off early so the park still runs.
+     * Spin up (or until the encoder holds speed) with the intake already running,
+     * then tick the gate on for half a second and off for half a second.
+     * Launcher and intake stay on for every tick. Each tick alternates the gate
+     * direction so a jammed ball is pulled back before the next feed.
+     * Cut off early so the park still runs.
      */
     protected Action shoot(final String stageName) {
         return new Action() {
             private double phaseStart = -1;
             private int phase = PHASE_SPINUP;
-            private int shot;
+            private int tickIndex;
+            private boolean gateOpen;
 
             @Override
             public boolean run(@NonNull TelemetryPacket packet) {
@@ -227,70 +257,69 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
                     return false;
                 }
 
-                boolean intakeOn = false;
-                double gatePower = 0.0;
-                double jostle = 0.0;
-                double phaseElapsed = now() - phaseStart;
-                if (phase == PHASE_FEED) {
-                    gatePower = BiobuzzMechanisms.GATE_POWER;
-                } else if (phase == PHASE_INDEX) {
-                    intakeOn = true;
-                } else if (phase == PHASE_JOSTLE && AutoProfile.BETWEEN_SHOTS_SECONDS > 0.0) {
-                    double half = AutoProfile.BETWEEN_SHOTS_SECONDS / 2.0;
-                    jostle = phaseElapsed < half
-                            ? BiobuzzMechanisms.JOSTLE_POWER
-                            : -BiobuzzMechanisms.JOSTLE_POWER;
-                }
-                intake.setPower(intakeOn ? BiobuzzMechanisms.INTAKE_FEED_POWER : 0.0);
-                gate.setPower(gatePower);
-                drive.setDrivePowers(new PoseVelocity2d(new Vector2d(jostle, 0), 0));
+                boolean feeding = phase == PHASE_TICK && gateOpen;
+                intake.setPower(BiobuzzMechanisms.INTAKE_FEED_POWER);
+                gate.setPower(gatePowerFor(tickIndex, feeding, now() - phaseStart));
+                drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
                 updateIndicator();
                 updateTelemetry();
                 return true;
             }
 
+            /**
+             * Even ticks feed forward for the full pulse. Odd ticks reverse only
+             * for GATE_REVERSE_SECONDS, just enough to knock a jam loose, then
+             * sit stopped for the rest of the tick.
+             */
+            private double gatePowerFor(int tick, boolean feeding, double openElapsed) {
+                if (!feeding) {
+                    return 0.0;
+                }
+                if (tick % 2 == 0) {
+                    return BiobuzzMechanisms.GATE_POWER;
+                }
+                return openElapsed < BiobuzzMechanisms.GATE_REVERSE_SECONDS
+                        ? -BiobuzzMechanisms.GATE_POWER
+                        : 0.0;
+            }
+
             private boolean advanceShotPhases() {
                 int steps = 0;
-                int stepLimit = Math.max(1, AutoProfile.SHOT_COUNT) + 3;
-                boolean advanced = true;
-                while (advanced && steps < stepLimit) {
-                    advanced = false;
+                int stepLimit = Math.max(1, AutoProfile.GATE_TICK_COUNT) * 2 + 4;
+                while (steps < stepLimit) {
                     steps++;
                     double phaseElapsed = now() - phaseStart;
                     if (phase == PHASE_SPINUP) {
                         boolean spun = launcherAtSpeed || phaseElapsed >= AutoProfile.SPINUP_SECONDS;
                         if (!spun) {
-                            continue;
+                            return true;
                         }
-                        if (AutoProfile.SHOT_COUNT <= 0) {
+                        if (AutoProfile.GATE_TICK_COUNT <= 0) {
                             return false;
                         }
-                        phase = PHASE_FEED;
+                        phase = PHASE_TICK;
+                        tickIndex = 0;
+                        gateOpen = true;
                         phaseStart = now();
-                        advanced = true;
-                    } else if (phase == PHASE_FEED) {
-                        if (phaseElapsed < AutoProfile.FEED_PULSE_SECONDS) {
-                            continue;
-                        }
-                        if (shot >= AutoProfile.SHOT_COUNT - 1) {
-                            return false;
-                        }
-                        phase = PHASE_INDEX;
-                        phaseStart = now();
-                        advanced = true;
-                    } else if (phase == PHASE_INDEX) {
-                        if (phaseElapsed < AutoProfile.INTAKE_INDEX_SECONDS) {
-                            continue;
-                        }
-                        phase = PHASE_JOSTLE;
-                        phaseStart = now();
-                        advanced = true;
-                    } else if (phaseElapsed >= AutoProfile.BETWEEN_SHOTS_SECONDS) {
-                        shot++;
-                        phase = PHASE_FEED;
-                        phaseStart = now();
-                        advanced = true;
+                        continue;
                     }
+                    double limit = gateOpen
+                            ? AutoProfile.GATE_TICK_ON_SECONDS
+                            : AutoProfile.GATE_TICK_OFF_SECONDS;
+                    if (phaseElapsed < limit) {
+                        return true;
+                    }
+                    if (gateOpen) {
+                        gateOpen = false;
+                        phaseStart = now();
+                        continue;
+                    }
+                    tickIndex++;
+                    if (tickIndex >= AutoProfile.GATE_TICK_COUNT) {
+                        return false;
+                    }
+                    gateOpen = true;
+                    phaseStart = now();
                 }
                 return true;
             }

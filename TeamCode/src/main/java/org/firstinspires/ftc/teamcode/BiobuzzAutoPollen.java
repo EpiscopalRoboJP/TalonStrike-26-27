@@ -9,13 +9,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Autonomous: shoot the preload, intake along A1's audience wall, shoot again, park.
+ * Full autonomous: shoot the preload, sweep A1's audience wall with the back
+ * intake, then park in the red loading zone.
  *
  * Same start as BiobuzzAuto: red side, audience wall, facing the audience.
- * After the first volley the robot turns so the back intake faces that wall and
- * bumps along it at half-intake spacing. It then returns to the shoot pose.
- * Stations that would start after the sweep cutoff are skipped. The second
- * volley still stops at the shoot cutoff so the loading-zone park can run.
+ * After the volley the robot turns so the back intake faces that wall and bumps
+ * along it at half-intake spacing. Stations that would start after the sweep
+ * cutoff are skipped. From the last station it backs into the loading zone and
+ * rams the red wall, then backs off so it is not touching.
  */
 @Autonomous(name = "BiobuzzAutoPollen", group = "TeamCode", preselectTeleOp = "BiobuzzTeleop")
 public class BiobuzzAutoPollen extends BiobuzzAutoBase {
@@ -28,11 +29,11 @@ public class BiobuzzAutoPollen extends BiobuzzAutoBase {
         for (int i = 0; i < stations.length; i++) {
             steps.add(sweepIfTime(stations[i]));
         }
-        steps.add(driveTo(AutoProfile.shootPose(), "return", false, true, false));
-        steps.add(shoot("shoot"));
-        steps.add(driveTo(AutoProfile.afterLeftPose(), "park", false, true, false));
-        steps.add(driveTo(AutoProfile.parkPose(), "park", false, true, false));
-        steps.add(driveTo(AutoProfile.fullParkPose(), "park", true, true, false));
+        steps.add(driveTo(AutoProfile.afterLeftPose(), "off wall", false, false, false));
+        steps.add(driveTo(AutoProfile.parkSafeApproachPose(), "park", false, true, false));
+        steps.add(driveTo(AutoProfile.parkLanePose(), "park", false, true, false));
+        steps.add(driveTo(AutoProfile.fullParkPose(), "park", false, true, false));
+        steps.add(driveTo(AutoProfile.parkBackoffPose(), "park", true, true, false));
         Actions.runBlocking(new SequentialAction(steps));
     }
 }
