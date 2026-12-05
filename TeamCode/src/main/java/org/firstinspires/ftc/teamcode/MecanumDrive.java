@@ -94,7 +94,28 @@ public final class MecanumDrive {
         public double axialVelGain = 0.0;
         public double lateralVelGain = 0.0;
         public double headingVelGain = 0.0; // shared with turn
+
+        // Endpoint hold after a profile finishes. Starting windows, not measured.
+        // FollowTrajectoryAction clamps the timeout to 2 seconds.
+        public double settleTranslationIn = 1.0;
+        public double settleHeadingDeg = 3.0;
+        public double settleTimeoutSeconds = 0.5;
     }
+
+    public enum SettleResult {
+        NOT_REQUESTED,
+        SETTLED,
+        TIMED_OUT
+    }
+
+    /**
+     * Set by a drive leg that must hold its endpoint. Legs that leave this false
+     * stop when the profile ends, which is what Simple, Full, and Delay do.
+     */
+    public boolean settleEndpoints;
+
+    public SettleResult lastSettleResult = SettleResult.NOT_REQUESTED;
+    public double lastSettleSeconds;
 
     public static Params PARAMS = new Params();
 
@@ -301,6 +322,7 @@ public final class MecanumDrive {
     public final class FollowTrajectoryAction implements Action {
         public final TimeTrajectory timeTrajectory;
         private double beginTs = -1;
+        private double settleBeginTs = -1;
 
         private final double[] xPoints, yPoints;
 
@@ -329,19 +351,38 @@ public final class MecanumDrive {
                 t = Actions.now() - beginTs;
             }
 
-            if (t >= timeTrajectory.duration) {
-                leftFront.setPower(0);
-                leftBack.setPower(0);
-                rightBack.setPower(0);
-                rightFront.setPower(0);
-
+            boolean profileDone = t >= timeTrajectory.duration;
+            if (profileDone && !settleEndpoints) {
+                stopFollowWheels();
                 return false;
             }
 
-            Pose2dDual<Time> txWorldTarget = timeTrajectory.get(t);
+            double sampleTime = profileDone ? timeTrajectory.duration : t;
+            Pose2dDual<Time> txWorldTarget = timeTrajectory.get(sampleTime);
             targetPoseWriter.write(new PoseMessage(txWorldTarget.value()));
 
             PoseVelocity2d robotVelRobot = updatePoseEstimate();
+            Pose2d error = txWorldTarget.value().minusExp(localizer.getPose());
+            double headingError = wrapRadians(error.heading.toDouble());
+            double translationError = Math.hypot(error.position.x, error.position.y);
+
+            if (profileDone) {
+                if (settleBeginTs < 0) {
+                    settleBeginTs = Actions.now();
+                }
+                double settleElapsed = Actions.now() - settleBeginTs;
+                boolean settled = translationError <= PARAMS.settleTranslationIn
+                        && Math.abs(headingError) <= Math.toRadians(PARAMS.settleHeadingDeg);
+                boolean timedOut = settleElapsed >= settleTimeoutSeconds();
+                if (settled || timedOut) {
+                    stopFollowWheels();
+                    lastSettleResult = settled ? SettleResult.SETTLED : SettleResult.TIMED_OUT;
+                    lastSettleSeconds = settleElapsed;
+                    p.put("settle", lastSettleResult.name());
+                    p.put("settleSeconds", settleElapsed);
+                    return false;
+                }
+            }
 
             PoseVelocity2dDual<Time> command = new HolonomicController(
                     PARAMS.axialGain, PARAMS.lateralGain, PARAMS.headingGain,
@@ -366,10 +407,9 @@ public final class MecanumDrive {
             p.put("y", localizer.getPose().position.y);
             p.put("heading (deg)", Math.toDegrees(localizer.getPose().heading.toDouble()));
 
-            Pose2d error = txWorldTarget.value().minusExp(localizer.getPose());
             p.put("xError", error.position.x);
             p.put("yError", error.position.y);
-            p.put("headingError (deg)", Math.toDegrees(error.heading.toDouble()));
+            p.put("headingError (deg)", Math.toDegrees(headingError));
 
             // only draw when active; only one drive action should be active at a time
             Canvas c = p.fieldOverlay();
@@ -386,6 +426,21 @@ public final class MecanumDrive {
             c.strokePolyline(xPoints, yPoints);
 
             return true;
+        }
+
+        private void stopFollowWheels() {
+            leftFront.setPower(0);
+            leftBack.setPower(0);
+            rightBack.setPower(0);
+            rightFront.setPower(0);
+        }
+
+        private double settleTimeoutSeconds() {
+            double requested = PARAMS.settleTimeoutSeconds;
+            if (requested < 0.0) {
+                requested = 0.0;
+            }
+            return Math.min(requested, 2.0);
         }
 
         @Override
@@ -467,6 +522,16 @@ public final class MecanumDrive {
             c.setStroke("#7C4DFF7A");
             c.fillCircle(turn.beginPose.position.x, turn.beginPose.position.y, 2);
         }
+    }
+
+    private static double wrapRadians(double delta) {
+        while (delta > Math.PI) {
+            delta -= 2.0 * Math.PI;
+        }
+        while (delta < -Math.PI) {
+            delta += 2.0 * Math.PI;
+        }
+        return delta;
     }
 
     public PoseVelocity2d updatePoseEstimate() {

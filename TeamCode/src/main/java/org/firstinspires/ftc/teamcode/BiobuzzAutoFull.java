@@ -12,14 +12,14 @@ import java.util.List;
  * Full autonomous: shoot the preload, sweep A1's audience wall with the back
  * intake, then park in the red loading zone.
  *
- * Same start as BiobuzzAuto: red side, audience wall, facing the audience.
+ * Same start as Simple: red side, audience wall, facing the audience.
  * After the volley the robot turns so the back intake faces that wall and bumps
  * along it at half-intake spacing. Stations that would start after the sweep
  * cutoff are skipped. From the last station it backs into the loading zone and
  * rams the red wall, then backs off so it is not touching.
  */
-@Autonomous(name = "BiobuzzAutoPollen", group = "TeamCode", preselectTeleOp = "BiobuzzTeleop")
-public class BiobuzzAutoPollen extends BiobuzzAutoBase {
+@Autonomous(name = "Full", group = "TeamCode", preselectTeleOp = "BiobuzzTeleop")
+public class BiobuzzAutoFull extends BiobuzzAutoBase {
     @Override
     protected void runAuto() {
         List<Action> steps = new ArrayList<Action>();

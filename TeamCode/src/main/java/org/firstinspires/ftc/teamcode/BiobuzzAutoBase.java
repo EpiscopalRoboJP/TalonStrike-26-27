@@ -37,6 +37,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     protected RgbIndicator indicator;
 
     protected String stage = "init";
+    protected String stageNote = "";
     protected final ElapsedTime autoTimer = new ElapsedTime();
     private double launcherTicksPerSec;
     private boolean launcherAtSpeed;
@@ -61,10 +62,15 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         }
 
         autoTimer.reset();
-        drive.localizer.setPose(AutoProfile.START);
+        drive.localizer.setPose(startPose());
         runAuto();
         celebrate();
         stopActuators();
+    }
+
+    /** Where the robot is placed on the field. Delay starts on the far wall. */
+    protected Pose2d startPose() {
+        return AutoProfile.START;
     }
 
     protected abstract void runAuto();
@@ -103,7 +109,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         laucher = hardwareMap.get(DcMotorEx.class, "Laucher");
         gate = hardwareMap.get(CRServo.class, "Gate");
         javelin = hardwareMap.get(CRServo.class, "Javelin");
-        drive = new MecanumDrive(hardwareMap, AutoProfile.START);
+        drive = new MecanumDrive(hardwareMap, startPose());
 
         laucher.setDirection(DcMotor.Direction.FORWARD);
         laucher.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -112,6 +118,15 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
 
         indicator = RgbIndicator.attach(hardwareMap);
         stopActuators();
+        onHardwareReady();
+    }
+
+    /** Optional cameras and sensors. Simple leaves this empty. */
+    protected void onHardwareReady() {
+    }
+
+    /** Called from stopActuators so optional hardware can close. */
+    protected void onStopActuators() {
     }
 
     /**
@@ -124,17 +139,42 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
             boolean endsPark,
             boolean launcherOn,
             boolean intakeOn) {
+        return driveTo(target, stageName, endsPark, launcherOn, intakeOn, false);
+    }
+
+    /**
+     * @param settleEndpoint hold the end of each follow on this leg until the
+     *                       pose is inside the settle window or the timeout fires.
+     *                       Simple, Full, and Delay pass false.
+     */
+    protected Action driveTo(
+            Pose2d target,
+            String stageName,
+            boolean endsPark,
+            boolean launcherOn,
+            boolean intakeOn,
+            boolean settleEndpoint) {
         return new Action() {
             private Action inner;
 
             @Override
             public boolean run(@NonNull TelemetryPacket packet) {
                 stage = stageName;
+                drive.settleEndpoints = settleEndpoint;
                 laucher.setPower(launcherOn ? pollenPower() : 0.0);
                 intake.setPower(intakeOn ? BiobuzzMechanisms.INTAKE_FEED_POWER : 0.0);
                 gate.setPower(0.0);
                 if (inner == null) {
                     Pose2d pose = drive.localizer.getPose();
+                    if (isNoOp(pose, target)) {
+                        // Zero-length leg: skip so Road Runner is never asked to
+                        // profile a path it cannot build.
+                        drive.settleEndpoints = false;
+                        idleShotMechanisms();
+                        updateIndicator();
+                        updateTelemetry();
+                        return false;
+                    }
                     inner = AutoProfile.append(
                             drive.actionBuilder(pose),
                             pose,
@@ -142,8 +182,11 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
                             target.heading.toDouble()).build();
                 }
                 boolean running = inner.run(packet);
-                if (!running && endsPark) {
-                    stage = "parked";
+                if (!running) {
+                    drive.settleEndpoints = false;
+                    if (endsPark) {
+                        stage = "parked";
+                    }
                 }
                 updateIndicator();
                 updateTelemetry();
@@ -220,13 +263,54 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     }
 
     /**
+     * Sit perfectly still in party colors for {@code seconds}. Used by the delay
+     * route before its volley; the robot is not commanded to move at all.
+     */
+    protected Action holdWithRainbow(final double seconds) {
+        return new Action() {
+            private double startedAt = -1;
+
+            @Override
+            public boolean run(@NonNull TelemetryPacket packet) {
+                stage = "wait";
+                if (startedAt < 0) {
+                    startedAt = now();
+                }
+                laucher.setPower(0.0);
+                intake.setPower(0.0);
+                gate.setPower(0.0);
+                drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
+                drive.updatePoseEstimate();
+                indicator.update(
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        true);
+                updateTelemetry();
+                return now() - startedAt < seconds && opModeIsActive();
+            }
+        };
+    }
+
+    protected Action shoot(final String stageName) {
+        return shoot(stageName, BiobuzzMechanisms.SHOOT_CUTOFF_SECONDS);
+    }
+
+    /**
+     * Simple, Full, and Delay volley. Alternating gate ticks, with a reverse on
+     * the odd ticks. The cycle uses {@link FastFeeder} instead.
+     *
      * Spin up (or until the encoder holds speed) with the intake already running,
      * then tick the gate on for half a second and off for half a second.
      * Launcher and intake stay on for every tick. Each tick alternates the gate
      * direction so a jammed ball is pulled back before the next feed.
-     * Cut off early so the park still runs.
+     * Cut off at {@code cutoffSeconds} so the park still runs.
      */
-    protected Action shoot(final String stageName) {
+    protected Action shoot(final String stageName, final double cutoffSeconds) {
         return new Action() {
             private double phaseStart = -1;
             private int phase = PHASE_SPINUP;
@@ -241,7 +325,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
                 drive.updatePoseEstimate();
                 double ticks = readLauncherTicksPerSec();
                 launcherAtSpeed = launcherSpeed.atShootSpeed(laucher.getPower(), cap, ticks);
-                if (autoTimer.seconds() >= BiobuzzMechanisms.SHOOT_CUTOFF_SECONDS) {
+                if (autoTimer.seconds() >= cutoffSeconds) {
                     idleShotMechanisms();
                     updateIndicator();
                     updateTelemetry();
@@ -345,6 +429,46 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         };
     }
 
+    protected void setMechanisms(double launcherPower, double intakePower, double gatePower) {
+        laucher.setPower(launcherPower);
+        intake.setPower(intakePower);
+        gate.setPower(gatePower);
+    }
+
+    protected void commandShot(double launcherPower, double intakePower, double gatePower) {
+        setMechanisms(launcherPower, intakePower, gatePower);
+        drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
+        drive.updatePoseEstimate();
+    }
+
+    protected void refreshFeedback() {
+        updateIndicator();
+        updateTelemetry();
+    }
+
+    protected double currentPollenPower() {
+        return pollenPower();
+    }
+
+    protected double currentLauncherTicks() {
+        return readLauncherTicksPerSec();
+    }
+
+    /**
+     * Ready to feed. A target above 0 must sit inside the band.
+     * A target of 0 uses the existing peak-hold tracker and is not a measured shot speed.
+     */
+    protected boolean flywheelReady() {
+        double cap = pollenPower();
+        double ticks = readLauncherTicksPerSec();
+        if (BiobuzzMechanisms.launcherTargetIsSet()) {
+            double target = BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC;
+            double band = Math.max(0.0, BiobuzzMechanisms.LAUNCHER_TARGET_BAND);
+            return ticks >= target * (1.0 - band) && ticks <= target * (1.0 + band);
+        }
+        return launcherSpeed.atShootSpeed(laucher.getPower(), cap, ticks);
+    }
+
     private void idleShotMechanisms() {
         intake.setPower(0);
         gate.setPower(0);
@@ -352,6 +476,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     }
 
     private void stopActuators() {
+        onStopActuators();
         if (drive != null) {
             drive.setDrivePowers(new PoseVelocity2d(new Vector2d(0, 0), 0));
         }
@@ -404,6 +529,24 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
                 false);
     }
 
+    /**
+     * True when the leg would ask Road Runner for a path it cannot build: no
+     * translation and no turn past the same thresholds AutoProfile.append uses.
+     */
+    private static boolean isNoOp(Pose2d from, Pose2d to) {
+        double dx = to.position.x - from.position.x;
+        double dy = to.position.y - from.position.y;
+        double dTheta = to.heading.toDouble() - from.heading.toDouble();
+        while (dTheta > Math.PI) {
+            dTheta -= 2.0 * Math.PI;
+        }
+        while (dTheta < -Math.PI) {
+            dTheta += 2.0 * Math.PI;
+        }
+        return Math.hypot(dx, dy) < AutoProfile.MIN_MOVE_IN
+                && Math.abs(dTheta) < AutoProfile.MIN_TURN_RAD;
+    }
+
     private boolean robotMoving() {
         return Math.abs(drive.leftFront.getPower()) > BiobuzzMechanisms.MOVE_COMMAND
                 || Math.abs(drive.leftBack.getPower()) > BiobuzzMechanisms.MOVE_COMMAND
@@ -423,11 +566,21 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     private void updateTelemetry() {
         Pose2d pose = drive.localizer.getPose();
         telemetry.addData("Stage", stage);
+        telemetry.addData("Note", stageNote);
         telemetry.addData("Tuning", AutoTuningStore.statusLabel());
+        telemetry.addData("Settle", "%s  %.2f s", drive.lastSettleResult, drive.lastSettleSeconds);
+        telemetry.addData("Clearance park", AutoProfile.clearanceParkOverlapsZone(startPose())
+                ? "overlaps zone, off the wall"
+                : "CHECK WALL_CLEARANCE_IN");
         telemetry.addData("Battery", "%.2f V  Shoot plan: %.1f s",
                 BiobuzzMechanisms.readBatteryVoltage(hardwareMap), AutoProfile.shootSeconds());
         telemetry.addData("Auto time", "%.1f s", opModeIsActive() ? autoTimer.seconds() : 0.0);
         telemetry.addData("Launcher", "%.2f power  %.0f ticks/s", laucher.getPower(), launcherTicksPerSec);
+        if (BiobuzzMechanisms.launcherTargetIsSet()) {
+            telemetry.addData("Flywheel target", "%.0f ticks/s", BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC);
+        } else {
+            telemetry.addData("Flywheel target", "UNCALIBRATED peak-hold");
+        }
         telemetry.addData("Gate", "%.2f", gate.getPower());
         telemetry.addData("Intake", "%.2f", intake.getPower());
         telemetry.addData("RGB", "%s", indicator.rgbLabel());
@@ -435,6 +588,11 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         telemetry.addData("Lights", indicator.lightCount());
         telemetry.addData("Pose", "x %.1f in  y %.1f in  h %.1f deg",
                 pose.position.x, pose.position.y, Math.toDegrees(pose.heading.toDouble()));
+        addExtraTelemetry();
         telemetry.update();
+    }
+
+    /** Subclasses add driver-station lines. Simple leaves this empty. */
+    protected void addExtraTelemetry() {
     }
 }

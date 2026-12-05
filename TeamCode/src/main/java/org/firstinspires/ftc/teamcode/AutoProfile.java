@@ -13,10 +13,18 @@ import com.acmerobotics.roadrunner.Vector2d;
  * heading 0 faces +X and positive heading is counter-clockwise. On the robot,
  * forward is along the heading and left is 90 degrees counter-clockwise.
  *
- * Two routes are built from the same start pose:
- *   BiobuzzAuto        shoot, then back one tile off the audience wall.
- *   BiobuzzAutoPollen  shoot, sweep A1's audience wall with the back intake,
- *                      then ram the red wall and back off into the loading zone.
+ * Routes:
+ *   BiobuzzAutoSimple  shoot, then back one tile off the audience wall and park
+ *                      with the red-wall slam. Match fallback. Unchanged.
+ *   BiobuzzAutoFull    shoot, sweep A1's audience wall with the back intake,
+ *                      then the same slam park. Comparison route.
+ *   BiobuzzAutoDelay   far wall, rainbow, one volley, slam park.
+ *   BiobuzzAutoCycle   separate test route. Hive-safe corridor, then a direct
+ *                      pose in the official loading zone. No wall slam.
+ *
+ * The tile-sized LOAD_ZONE_* box is the old model kept for the slam routes.
+ * The scoring volume is the manual loading zone: about 23 by 11 inches,
+ * tape included, partial overlap. See clearanceParkPose.
  *
  * The file is laid out as: limits, field geometry, start pose, tunables,
  * shot timing, named poses, route builders, and small helpers.
@@ -62,6 +70,24 @@ public final class AutoProfile {
             -WALL_FLUSH_IN,
             -Math.PI / 2.0);
 
+    /**
+     * The other wall: the far wall opposite the audience, same x as START, facing
+     * the audience. The delay route starts here, so it is a mirror of Simple
+     * across the field until it drives down to the red loading zone to park.
+     */
+    public static Pose2d startOtherWall() {
+        return new Pose2d(START.position.x, WALL_FLUSH_IN, START.heading.toDouble());
+    }
+
+    /** How long the delay route sits in rainbow lights before the volley. */
+    public static double DELAY_SECONDS = 15.0;
+
+    /**
+     * Hard stop for the delay volley. The wait plus the tick loop plus the park
+     * has to fit in a 30 s auto, so this leaves the park its travel time.
+     */
+    public static double DELAY_SHOOT_CUTOFF_SECONDS = 26.0;
+
     // ---------------------------------------------------------------------
     // Tunables, exposed in FTC Dashboard and persisted by AutoTuningStore
     // Robot frame: +forward is along heading (toward the audience at start),
@@ -75,8 +101,87 @@ public final class AutoProfile {
     /** Straight off the audience wall after the volley, before heading to park. */
     public static double OFF_WALL_TILES = 1.0;
 
-    /** Field y of the park lane. The robot crosses to the red wall at this y. */
-    public static double PARK_LANE_Y = 21.0;
+    // Retired tile model of the red loading zone (column A, row 5). The slam
+    // park still aims at this box. It is not the scoring volume.
+    public static final double LOAD_ZONE_MIN_X = -HALF_FIELD_IN;
+    public static final double LOAD_ZONE_MAX_X = -HALF_FIELD_IN + TILE_IN;
+    public static final double LOAD_ZONE_MIN_Y = HALF_FIELD_IN - 2.0 * TILE_IN;
+    public static final double LOAD_ZONE_MAX_Y = HALF_FIELD_IN - TILE_IN;
+
+    /**
+     * Manual section 9.3 nominal loading zone, tape included. Width runs along
+     * the perimeter wall. Depth runs into the field. These are published sizes,
+     * not robot measurements.
+     */
+    public static final double LOADING_ZONE_WIDTH_IN = 23.0;
+    public static final double LOADING_ZONE_DEPTH_IN = 11.0;
+
+    /**
+     * Nominal center of the red zone along the wall, placed at the center of
+     * tile A5 (y = 24 to 48). Confirm with a tape on the real lines and replace
+     * this. It is not a measured park result.
+     */
+    public static double LOADING_ZONE_CENTER_Y = 36.0;
+
+    /**
+     * Inches of air between the perimeter wall and the robot at the clearance
+     * park pose. Starting geometry so the body is off the wall and still overlaps
+     * the 11 inch depth. Not a measured constant. Raise it if the robot touches
+     * the wall. Past about 11 inches the 18 inch robot no longer reaches the zone.
+     */
+    public static double WALL_CLEARANCE_IN = 3.0;
+
+    /** Manual garden length and depth. Published sizes, not a measured pickup. */
+    public static final double GARDEN_LENGTH_IN = 23.0;
+    public static final double GARDEN_DEPTH_IN = 2.0;
+
+    /**
+     * Nominal center, along the audience wall, of the red garden in the A1 corner.
+     * 23 inches centered here runs from x = -72 to x = -49. Confirm with tape.
+     */
+    public static double GARDEN_CENTER_X = -60.5;
+
+    /** Minimum planned gap between the modeled intake envelope and the Garden wall. */
+    public static double GARDEN_PASS_CLEARANCE_IN = 3.0;
+
+    /** Nominal centers about GARDEN_CENTER_X, not measured ball spacing. */
+    public static double GARDEN_STATION_SPACING_IN = GARDEN_LENGTH_IN / 4.0;
+
+    /** Maximum straight pickup stroke from the staging line; wall geometry may shorten it. */
+    public static double GARDEN_PUSH_IN = 6.0;
+
+    /** Measured projection behind the nominal rear bumper; zero models only the body. */
+    public static double CYCLE_REAR_EXTENSION_IN = 0.0;
+
+    /**
+     * Added to the rear-intake heading. 0 keeps the back of the robot toward the
+     * audience, which is a half-turn from the shot heading. Use 180 only after a
+     * front intake exists that faces the garden without that turn.
+     */
+    public static double GARDEN_HEADING_OFFSET_DEG = 0.0;
+
+    /**
+     * Shift of the cycle start along field x from Simple's start. 0 uses Simple's
+     * start. A partner-clear value has to be measured with both robots on the wall.
+     */
+    public static double CYCLE_START_X_OFFSET_IN = 0.0;
+
+    /**
+     * Second-shot offset from the first shot pose, in tiles and degrees.
+     * All zeros means the same geometry as the first shot, not a separate measurement.
+     */
+    public static double SECOND_SHOT_FORWARD_TILES = 0.0;
+    public static double SECOND_SHOT_LEFT_TILES = 0.0;
+    public static double SECOND_SHOT_HEADING_OFFSET_DEG = 0.0;
+
+    /** MeepMeep pause where the robot would feed. Not a measured feed time. */
+    public static double CYCLE_PREVIEW_FEED_SECONDS = 4.0;
+
+    /**
+     * Slam-route y: top of the retired tile box, less half the robot.
+     * The clearance park uses LOADING_ZONE_CENTER_Y instead.
+     */
+    public static double PARK_LANE_Y = LOAD_ZONE_MAX_Y - ROBOT_IN / 2.0;
 
     /**
      * Field x the robot travels up at, away from the red wall. The hive spans
@@ -89,7 +194,7 @@ public final class AutoProfile {
      * The route keeps every leg axis-aligned so nothing cuts a corner:
      *   shoot spot -> one tile off the audience wall (straight back in y)
      *   -> sideways to PARK_SAFE_X (still below the hive)
-     *   -> straight up in y to the park lane
+     *   -> straight up in y to the park lane (top of the red loading zone)
      *   -> sideways into the red wall (the only wall contact)
      *   -> straight back off the wall
      */
@@ -202,13 +307,96 @@ public final class AutoProfile {
         return new Pose2d(PARK_WALL_X, PARK_LANE_Y, shootPose(start).heading.toDouble());
     }
 
-    /** Backed PARK_BACKOFF_TILES off the red wall. This is where both autos stop. */
+    /** Backed PARK_BACKOFF_TILES off the red wall. Simple, Full, and Delay still stop here. */
     public static Pose2d parkBackoffPose(Pose2d start) {
         Pose2d flush = fullParkPose(start);
         return new Pose2d(
                 flush.position.x + PARK_BACKOFF_TILES * TILE_IN,
                 flush.position.y,
                 flush.heading.toDouble());
+    }
+
+    /** Inner edge of the official red zone, 11 inches in from the red wall. */
+    public static double loadingZoneMaxX() {
+        return -HALF_FIELD_IN + LOADING_ZONE_DEPTH_IN;
+    }
+
+    public static double loadingZoneMinY() {
+        return LOADING_ZONE_CENTER_Y - LOADING_ZONE_WIDTH_IN / 2.0;
+    }
+
+    public static double loadingZoneMaxY() {
+        return LOADING_ZONE_CENTER_Y + LOADING_ZONE_WIDTH_IN / 2.0;
+    }
+
+    /**
+     * Direct park pose. The robot center sits {@link #WALL_CLEARANCE_IN} plus
+     * half the robot in from the red wall, at {@link #LOADING_ZONE_CENTER_Y}.
+     * With the 3 inch starting clearance the 18 inch body overlaps the 11 inch
+     * zone by 8 inches and stays 3 inches off the wall. Heading matches the shot.
+     */
+    public static Pose2d clearanceParkPose(Pose2d start) {
+        double centerX = -HALF_FIELD_IN + WALL_CLEARANCE_IN + ROBOT_IN / 2.0;
+        return new Pose2d(centerX, LOADING_ZONE_CENTER_Y, shootPose(start).heading.toDouble());
+    }
+
+    public static Pose2d clearanceParkPose() {
+        return clearanceParkPose(START);
+    }
+
+    /**
+     * True when the clearance pose overlaps the official zone and the robot
+     * body is off the red wall. Geometry check only.
+     */
+    public static boolean clearanceParkOverlapsZone(Pose2d start) {
+        Pose2d park = clearanceParkPose(start);
+        double half = ROBOT_IN / 2.0;
+        double robotMinX = park.position.x - half;
+        double robotMaxX = park.position.x + half;
+        double robotMinY = park.position.y - half;
+        double robotMaxY = park.position.y + half;
+        boolean overlapsX = robotMinX < loadingZoneMaxX() && robotMaxX > -HALF_FIELD_IN;
+        boolean overlapsY = robotMinY < loadingZoneMaxY() && robotMaxY > loadingZoneMinY();
+        boolean offWall = robotMinX > -HALF_FIELD_IN + 0.25;
+        return overlapsX && overlapsY && offWall;
+    }
+
+    /**
+     * Hive-safe corridor from {@code from} to the clearance park: slide to
+     * {@link #PARK_SAFE_X} before changing y, go up that line, then slide into
+     * the zone. The vertical leg stays at x = -40, outside the hive (x = -24..24).
+     */
+    public static TrajectoryActionBuilder appendClearancePark(
+            TrajectoryActionBuilder builder,
+            Pose2d from,
+            Pose2d start) {
+        Pose2d park = clearanceParkPose(start);
+        double heading = park.heading.toDouble();
+        Pose2d safe = new Pose2d(PARK_SAFE_X, from.position.y, heading);
+        Pose2d lane = new Pose2d(PARK_SAFE_X, park.position.y, heading);
+        builder = append(builder, from, safe.position, heading);
+        builder = append(builder, safe, lane.position, heading);
+        builder = append(builder, lane, park.position, heading);
+        return builder;
+    }
+
+    /** Length of {@link #appendClearancePark}, in inches. Translation only. */
+    public static double clearanceParkDistanceIn(Pose2d from, Pose2d start) {
+        Pose2d park = clearanceParkPose(start);
+        double heading = park.heading.toDouble();
+        Pose2d safe = new Pose2d(PARK_SAFE_X, from.position.y, heading);
+        Pose2d lane = new Pose2d(PARK_SAFE_X, park.position.y, heading);
+        return segment(from, safe) + segment(safe, lane) + segment(lane, park);
+    }
+
+    /**
+     * Planning sketch for a clearance park: corridor length divided by half of
+     * {@link #MAX_WHEEL_VEL}. Not a stopwatch measurement. The cycle uses a
+     * MEASURED_PARK_* value from FTC Dashboard when one has been entered.
+     */
+    public static double clearanceParkSketchSeconds(Pose2d from, Pose2d start) {
+        double speed = Math.max(1.0, MAX_WHEEL_VEL * 0.5);
+        return clearanceParkDistanceIn(from, start) / speed;
     }
 
     /** Line-up point one clearance off the audience wall at a given station. */    public static Pose2d sweepStandoffPose(double stationX) {
@@ -227,8 +415,8 @@ public final class AutoProfile {
     /**
      * Shoot the preload, pull one tile off the audience wall, strafe clear of
      * the hive, run up the safe lane, slam the red wall once, then back off.
-     * Every leg is axis-aligned. Mirrors BiobuzzAuto. The builder must already
-     * be started at {@code start}.
+     * Every leg is axis-aligned. Mirrors BiobuzzAutoSimple. The builder must
+     * already be started at {@code start}.
      */
     public static Action buildSimpleAuto(TrajectoryActionBuilder builder, Pose2d start) {
         Pose2d shoot = shootPose(start);
@@ -249,7 +437,7 @@ public final class AutoProfile {
 
     /**
      * Shoot the preload, bump along A1's audience wall, then ram the red wall
-     * and back off. Mirrors BiobuzzAutoPollen. The open-loop press at the wall is
+     * and back off. Mirrors BiobuzzAutoFull. The open-loop press at the wall is
      * the wait here; the robot applies the backup power itself.
      */
     public static Action buildPollenCycleAuto(TrajectoryActionBuilder builder, Pose2d start) {
@@ -282,6 +470,36 @@ public final class AutoProfile {
         return builder.build();
     }
 
+    /**
+     * Delay route: hold still in rainbow light for DELAY_SECONDS, volley from the
+     * start pose, then park in the red loading zone in one straight leg. Drawn by
+     * MeepMeep. Mirrors BiobuzzAutoDelay.
+     */
+    public static Action buildDelayAuto(TrajectoryActionBuilder builder, Pose2d start) {
+        Pose2d shoot = shootPose(start);
+        Pose2d park = parkBackoffPose(start);
+        builder = builder.waitSeconds(DELAY_SECONDS);
+        builder = append(builder, start, shoot.position, shoot.heading.toDouble());
+        builder = builder.waitSeconds(shootSeconds());
+        builder = append(builder, shoot, park.position, park.heading.toDouble());
+        return builder.build();
+    }
+
+    /**
+     * Simple's opening, then the clearance park instead of the slam. MeepMeep
+     * comparison only. {@link org.firstinspires.ftc.teamcode.BiobuzzAutoSimple}
+     * still slams.
+     */
+    public static Action buildClearanceParkPreview(TrajectoryActionBuilder builder, Pose2d start) {
+        Pose2d shoot = shootPose(start);
+        Pose2d offWall = afterLeftPose(start);
+        builder = append(builder, start, shoot.position, shoot.heading.toDouble());
+        builder = builder.waitSeconds(shootSeconds());
+        builder = append(builder, shoot, offWall.position, offWall.heading.toDouble());
+        builder = appendClearancePark(builder, offWall, start);
+        return builder.build();
+    }
+
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
@@ -306,6 +524,10 @@ public final class AutoProfile {
             xs[i] = A1_MAX_CENTER_X - step * i;
         }
         return xs;
+    }
+
+    private static double segment(Pose2d a, Pose2d b) {
+        return Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);
     }
 
     private static Pose2d offset(Pose2d pose, double forwardIn, double leftIn) {

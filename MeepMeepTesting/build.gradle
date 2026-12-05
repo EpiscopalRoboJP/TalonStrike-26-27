@@ -27,6 +27,8 @@ sourceSets {
             srcDir '../TeamCode/src/main/java'
             include 'org/firstinspires/ftc/teamcode/meepmeep/**'
             include 'org/firstinspires/ftc/teamcode/AutoProfile.java'
+            include 'org/firstinspires/ftc/teamcode/CycleFootprint.java'
+            include 'org/firstinspires/ftc/teamcode/CycleRoute.java'
         }
     }
 }

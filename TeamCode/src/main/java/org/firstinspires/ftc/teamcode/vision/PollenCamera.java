@@ -17,13 +17,28 @@ public final class PollenCamera {
 
     private final VisionPortal portal;
     private final PollenVisionProcessor processor;
+    private final GateVisionProcessor gate;
 
-    private PollenCamera(VisionPortal portal, PollenVisionProcessor processor) {
+    private PollenCamera(VisionPortal portal, PollenVisionProcessor processor, GateVisionProcessor gate) {
         this.portal = portal;
         this.processor = processor;
+        this.gate = gate;
     }
 
+    /** Ball camera only. TeleOp uses this and does not run the gate mask. */
     public static PollenCamera openIfConfigured(HardwareMap hardwareMap) {
+        return open(hardwareMap, false);
+    }
+
+    /**
+     * One portal for ball boxes and the gate ROI. Do not also open Webcam 1
+     * for AprilTags; the SDK keeps a single portal per camera.
+     */
+    public static PollenCamera openShared(HardwareMap hardwareMap) {
+        return open(hardwareMap, true);
+    }
+
+    private static PollenCamera open(HardwareMap hardwareMap, boolean withGate) {
         WebcamName webcam;
         try {
             webcam = hardwareMap.get(WebcamName.class, WEBCAM_NAME);
@@ -33,16 +48,26 @@ public final class PollenCamera {
 
         PollenVisionConfig config = loadConfig(hardwareMap);
         PollenVisionProcessor processor = new PollenVisionProcessor(config);
+        GateVisionProcessor gate = null;
+        if (withGate) {
+            gate = new GateVisionProcessor();
+            gate.apply(GateCalibrationStore.load());
+        }
         try {
-            VisionPortal portal = new VisionPortal.Builder()
+            VisionPortal.Builder builder = new VisionPortal.Builder()
                     .addProcessor(processor)
                     .setCamera(webcam)
                     .setCameraResolution(new Size(config.width, config.height))
-                    .setStreamFormat(VisionPortal.StreamFormat.MJPEG)
-                    .build();
-            return new PollenCamera(portal, processor);
+                    .setStreamFormat(VisionPortal.StreamFormat.MJPEG);
+            if (gate != null) {
+                builder.addProcessor(gate);
+            }
+            return new PollenCamera(builder.build(), processor, gate);
         } catch (RuntimeException exception) {
             processor.close();
+            if (gate != null) {
+                gate.close();
+            }
             return null;
         }
     }
@@ -55,9 +80,16 @@ public final class PollenCamera {
         return processor.getResult();
     }
 
+    public GateVisionProcessor gateProcessor() {
+        return gate;
+    }
+
     public void close() {
         portal.close();
         processor.close();
+        if (gate != null) {
+            gate.close();
+        }
     }
 
     private static PollenVisionConfig loadConfig(HardwareMap hardwareMap) {
