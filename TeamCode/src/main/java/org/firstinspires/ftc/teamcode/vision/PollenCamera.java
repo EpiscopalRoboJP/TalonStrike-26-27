@@ -81,10 +81,11 @@ public final class PollenCamera {
             if (pockets != null) {
                 builder.addProcessor(pockets);
             }
-            builder.addProcessor(processor);
             if (gate != null) {
                 builder.addProcessor(gate);
             }
+            // Pollen draws overlays in place. All gate processing needs raw pixels.
+            builder.addProcessor(processor);
             return new PollenCamera(builder.build(), processor, gate);
         } catch (RuntimeException exception) {
             processor.close();

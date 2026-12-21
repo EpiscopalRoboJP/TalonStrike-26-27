@@ -254,8 +254,12 @@ public class BiobuzzTeleop extends LinearOpMode {
         laucherPower = launcherCap * joystickExponentialCurve(deadzone(gamepad2.right_stick_y));
         intakePower = joystickExponentialCurve(deadzone(gamepad2.left_stick_y));
 
+        String previousGateStatus = gateIndex.status();
         gatePower = gateIndex.update(gamepad2.dpad_up, gamepad2.dpad_down,
                 gatePockets == null ? null : gatePockets.reading(), System.nanoTime());
+        if (!previousGateStatus.equals(gateIndex.status())) {
+            android.util.Log.i("GateIndex", gateIndex.status() + ", power=" + gatePower);
+        }
 
         boolean retractHeld = gamepad2.left_bumper;
         boolean deployHeld = gamepad2.right_bumper;
@@ -552,7 +556,7 @@ public class BiobuzzTeleop extends LinearOpMode {
         telemetry.addLine("GP1 X: toggle shooting defense mode");
         telemetry.addLine("GP2 left stick: intake");
         telemetry.addLine("GP2 right stick: launcher");
-        telemetry.addLine("GP2 dpad up/down: gate index or hold for manual fallback");
+        telemetry.addLine("GP2 up/down: tap +/-120 deg or hold for manual fallback");
         telemetry.addLine("GP2 both triggers + dpad right: toggle rainbow lights");
         telemetry.addLine("GP2 left bumper: hold to retract javelin");
         telemetry.addLine("GP2 right bumper: hold to deploy javelin");
@@ -567,6 +571,8 @@ public class BiobuzzTeleop extends LinearOpMode {
             telemetry.addData("Gate pocket", pocketLoadError == null ? "References unavailable" : pocketLoadError);
         } else {
             GatePocketVision.Reading reading = gatePockets.reading();
+            telemetry.addData("Gate angle (est.)", !GatePocketIndex.usable(reading, System.nanoTime()) ? "unknown: manual"
+                    : Math.round(reading.phase * 10) / 10.0 + " deg");
             telemetry.addData("Gate pocket", reading.timestamp == 0 ? "Waiting for camera"
                     : reading.pocket < 0 ? "Between references" : Integer.toString(reading.pocket + 1));
             if (reading.timestamp != 0) {

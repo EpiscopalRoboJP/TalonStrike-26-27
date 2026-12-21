@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Saves raw camera frames without putting image encoding or disk I/O on the drive loop. */
 public final class PollenPracticeRecorder implements VisionProcessor, AutoCloseable {
-    private static final long INTERVAL = TimeUnit.SECONDS.toNanos(1);
+    private final long interval;
+    private final boolean gateCrop;
     private static final long MIN_FREE_BYTES = 64L * 1024 * 1024;
     private final File directory;
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
@@ -31,7 +32,13 @@ public final class PollenPracticeRecorder implements VisionProcessor, AutoClosea
     private long nextCapture;
 
     public PollenPracticeRecorder(File directory) {
+        this(directory, false);
+    }
+
+    public PollenPracticeRecorder(File directory, boolean gateCrop) {
         this.directory = directory;
+        this.gateCrop = gateCrop;
+        interval = gateCrop ? 1 : TimeUnit.SECONDS.toNanos(1);
     }
 
     public void start() {
@@ -58,13 +65,22 @@ public final class PollenPracticeRecorder implements VisionProcessor, AutoClosea
         }
         Mat snapshot = null;
         try {
-            snapshot = frame.clone();
+            if (gateCrop) {
+                Mat strip = frame.submat(0, 500, 500, 728);
+                try {
+                    snapshot = strip.clone();
+                } finally {
+                    strip.release();
+                }
+            } else {
+                snapshot = frame.clone();
+            }
             Mat captured = snapshot;
             writer.execute(() -> write(captured, captureTimeNanos));
             if (nextCapture == 0) {
-                nextCapture = captureTimeNanos + INTERVAL;
+                nextCapture = captureTimeNanos + interval;
             } else {
-                nextCapture += ((captureTimeNanos - nextCapture) / INTERVAL + 1) * INTERVAL;
+                nextCapture += ((captureTimeNanos - nextCapture) / interval + 1) * interval;
             }
         } catch (RuntimeException exception) {
             if (snapshot != null) {

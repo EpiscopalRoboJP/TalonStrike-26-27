@@ -31,6 +31,21 @@ public final class GateVisionProcessor implements VisionProcessor {
     private volatile int[] capturedBackground;
     private volatile GateFeature feature = emptyFeature();
     private volatile long receivedNanos;
+    public static final class Observation {
+        public final GateFeature feature;
+        public final long timestamp;
+
+        private Observation(GateFeature feature, long timestamp) {
+            this.feature = feature;
+            this.timestamp = timestamp;
+        }
+    }
+
+    private volatile Observation observation = new Observation(emptyFeature(), 0);
+
+    public Observation observation() {
+        return observation;
+    }
     private volatile int frameWidth;
     private volatile int frameHeight;
     private volatile String error;
@@ -119,16 +134,17 @@ public final class GateVisionProcessor implements VisionProcessor {
             return null;
         }
         try {
-            read(frame);
+            read(frame, captureTimeNanos);
             error = null;
         } catch (RuntimeException exception) {
             error = exception.getClass().getSimpleName();
             feature = emptyFeature();
         }
+        observation = new Observation(feature, receivedNanos);
         return null;
     }
 
-    private void read(Mat frame) {
+    private void read(Mat frame, long captureTimeNanos) {
         if (frame == null || frame.empty() || frame.cols() < 2 || frame.rows() < 2) {
             feature = emptyFeature();
             return;
@@ -195,7 +211,7 @@ public final class GateVisionProcessor implements VisionProcessor {
             captureBackground = false;
         }
         feature = summary.feature();
-        receivedNanos = System.nanoTime();
+        receivedNanos = captureTimeNanos;
     }
 
     @Override

@@ -13,6 +13,10 @@ import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Runs PollenDetector on the ELP preview. Boxes are drawn on the frame
@@ -22,8 +26,13 @@ public class PollenVisionProcessor implements VisionProcessor {
     private final PollenDetector detector;
     private final PollenVisionConfig config;
     private final PollenCenterModel centerModel;
-    private PollenVisionResult centerResult = PollenVisionResult.empty();
+    private final ExecutorService worker;
+    private Future<PollenVisionResult> pending;
+    private volatile long resultTime;
+    private volatile boolean modelFailed;
+    private long firstCapture;
     private long lastCenterUpdate;
+    private long lastLog;
     private volatile PollenVisionResult result = PollenVisionResult.empty();
     private volatile String error;
     private volatile boolean showMask;
@@ -37,6 +46,7 @@ public class PollenVisionProcessor implements VisionProcessor {
     public PollenVisionProcessor(PollenVisionConfig config, PollenCenterModel centerModel) {
         this.config = config;
         this.centerModel = centerModel;
+        worker = centerModel == null ? null : Executors.newSingleThreadExecutor();
         detector = new PollenDetector(config);
     }
 
@@ -49,7 +59,7 @@ public class PollenVisionProcessor implements VisionProcessor {
     }
 
     public boolean usesLearnedCenters() {
-        return centerModel != null;
+        return centerModel != null && !modelFailed;
     }
 
     public PollenVisionResult getResult() {
@@ -65,7 +75,8 @@ public class PollenVisionProcessor implements VisionProcessor {
      * An empty count is a real reading. A missing camera is not.
      */
     public boolean hasReading() {
-        return sawFrame && error == null;
+        long age = System.nanoTime() - resultTime;
+        return sawFrame && error == null && age >= 0 && age < 500_000_000L;
     }
 
     @Override
@@ -79,8 +90,12 @@ public class PollenVisionProcessor implements VisionProcessor {
         }
         try {
             boolean mask = showMask;
-            result = centerModel != null && !mask
-                    ? processCenters(frame, captureTimeNanos) : detector.process(frame, mask);
+            if (usesLearnedCenters() && !mask) {
+                processCenters(frame, captureTimeNanos);
+                return null;
+            }
+            result = detector.process(frame, mask);
+            resultTime = captureTimeNanos;
             error = null;
             sawFrame = true;
         } catch (RuntimeException exception) {
@@ -89,36 +104,68 @@ public class PollenVisionProcessor implements VisionProcessor {
         return null;
     }
 
-    private PollenVisionResult processCenters(Mat frame, long timestamp) {
-        if (lastCenterUpdate == 0 || timestamp - lastCenterUpdate >= 100_000_000L) {
+    private void processCenters(Mat frame, long timestamp) {
+        // Initial auto-exposure frames produced phantom balls in an empty bay.
+        if (firstCapture == 0) {
+            firstCapture = timestamp;
+        }
+        if (timestamp - firstCapture < 700_000_000L) {
+            return;
+        }
+        if (pending != null && pending.isDone()) {
+            try {
+                result = pending.get();
+                resultTime = lastCenterUpdate;
+                sawFrame = true;
+                error = null;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException failure) {
+                modelFailed = true;
+                error = "Center model failed; switching to yellow detector";
+                Log.w("PollenVision", error, failure.getCause());
+                return;
+            }
+            pending = null;
+        }
+        // Never queue old frames or let a worker access the portal's mutable Mat.
+        if (pending == null && (lastCenterUpdate == 0 || timestamp - lastCenterUpdate >= 100_000_000L)) {
             int width = frame.cols();
             int height = frame.rows();
-            Rect frontRect = config.front.toRect(width, height);
-            Rect storageRect = config.storage.toRect(width, height);
-            List<PollenVisionResult.Ball> front = new ArrayList<>();
-            List<PollenVisionResult.Ball> storage = new ArrayList<>();
-            for (Point point : centerModel.predict(frame)) {
-                PollenVisionResult.Ball ball = new PollenVisionResult.Ball(
-                        Double.NaN, Double.NaN, point.x, point.y, Double.NaN);
-                if (frontRect.contains(point)) {
-                    front.add(ball);
-                } else if (storageRect.contains(point)) {
-                    storage.add(ball);
-                }
-            }
-            centerResult = new PollenVisionResult(
-                    new PollenVisionResult.Zone(config.front.name, frontRect, front),
-                    new PollenVisionResult.Zone(config.storage.name, storageRect, storage), width, height);
-            if (lastCenterUpdate == 0) {
-                Log.i("PollenVision", "Center model first frame: front=" + front.size()
-                        + ", storage=" + storage.size());
-            }
+            centerModel.capture(frame);
+            pending = worker.submit(() -> predictCenters(width, height, timestamp));
             lastCenterUpdate = timestamp;
         }
-        Scalar color = new Scalar(0, 255, 255, 255);
-        drawCenters(frame, centerResult.front, color);
-        drawCenters(frame, centerResult.storage, color);
-        return centerResult;
+        if (hasReading()) {
+            Scalar color = new Scalar(0, 255, 255, 255);
+            drawCenters(frame, result.front, color);
+            drawCenters(frame, result.storage, color);
+        }
+    }
+
+    private PollenVisionResult predictCenters(int width, int height, long timestamp) {
+        Rect frontRect = config.front.toRect(width, height);
+        Rect storageRect = config.storage.toRect(width, height);
+        List<PollenVisionResult.Ball> front = new ArrayList<>();
+        List<PollenVisionResult.Ball> storage = new ArrayList<>();
+        for (Point point : centerModel.predictCaptured()) {
+            PollenVisionResult.Ball ball = new PollenVisionResult.Ball(
+                    Double.NaN, Double.NaN, point.x, point.y, Double.NaN);
+            if (frontRect.contains(point)) {
+                front.add(ball);
+            } else if (storageRect.contains(point)) {
+                storage.add(ball);
+            }
+        }
+        if (timestamp - lastLog >= 1_000_000_000L) {
+            Log.i("PollenVision", "front=" + front.size() + ", storage=" + storage.size()
+                    + ", ageMs=" + (System.nanoTime() - timestamp) / 1_000_000);
+            lastLog = timestamp;
+        }
+        return new PollenVisionResult(
+                new PollenVisionResult.Zone(config.front.name, frontRect, front),
+                new PollenVisionResult.Zone(config.storage.name, storageRect, storage), width, height);
     }
 
     private static void drawCenters(Mat frame, PollenVisionResult.Zone zone, Scalar color) {
@@ -146,7 +193,9 @@ public class PollenVisionProcessor implements VisionProcessor {
         closed = true;
         detector.close();
         if (centerModel != null) {
-            centerModel.close();
+            // FIFO: release native buffers only after the final inference returns.
+            worker.execute(centerModel::close);
+            worker.shutdown();
         }
     }
 }

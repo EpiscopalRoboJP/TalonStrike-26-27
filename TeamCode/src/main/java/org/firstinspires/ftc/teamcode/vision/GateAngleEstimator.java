@@ -20,7 +20,7 @@ public final class GateAngleEstimator {
         if (live == null || receivedNanos <= 0L) {
             return GatePose.of(GatePose.Kind.MISSING, "no frame");
         }
-        if (nowNanos - receivedNanos > limits.staleNanos) {
+        if (receivedNanos > nowNanos || nowNanos - receivedNanos > limits.staleNanos) {
             return GatePose.of(GatePose.Kind.STALE, "stale frame");
         }
         if (live.clipped) {

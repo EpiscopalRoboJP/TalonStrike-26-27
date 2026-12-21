@@ -12,6 +12,7 @@ import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.vision.VisionPortal;
 
 import org.firstinspires.ftc.teamcode.vision.PollenVisionConfig;
+import org.firstinspires.ftc.teamcode.vision.GatePocketVision;
 import org.firstinspires.ftc.teamcode.vision.PollenCenterModel;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionProcessor;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionResult;
@@ -39,6 +40,7 @@ public class PollenVisionTest extends LinearOpMode {
 
     private VisionPortal portal;
     private PollenVisionProcessor processor;
+    private GatePocketVision pockets;
     private String configWarning;
     private String configSource = "bundled";
     private boolean centerModelLoaded;
@@ -84,6 +86,9 @@ public class PollenVisionTest extends LinearOpMode {
             }
             if (processor != null) {
                 processor.close();
+            }
+            if (pockets != null) {
+                pockets.close();
             }
         }
     }
@@ -132,7 +137,17 @@ public class PollenVisionTest extends LinearOpMode {
             }
         }
         processor = new PollenVisionProcessor(config, model);
-        portal = new VisionPortal.Builder()
+        VisionPortal.Builder builder = new VisionPortal.Builder();
+        File directory = AppUtil.getInstance().getSettingsFile(GatePocketVision.DIRECTORY);
+        if (directory.isDirectory()) {
+            try {
+                pockets = GatePocketVision.load(directory);
+                builder.addProcessor(pockets);
+            } catch (IOException | RuntimeException exception) {
+                configWarning = "Gate references: " + exception.getMessage();
+            }
+        }
+        portal = builder
                 .addProcessor(processor)
                 .setCamera(webcam)
                 .setCameraResolution(new Size(config.width, config.height))
@@ -271,6 +286,13 @@ public class PollenVisionTest extends LinearOpMode {
 
         PollenVisionResult result = processor.getResult();
         telemetry.addData("Camera", portal.getCameraState());
+        if (pockets != null) {
+            GatePocketVision.Reading sample = pockets.reading();
+            telemetry.addData("Gate phase (est.)", "%.1f deg", sample.phase);
+            telemetry.addData("Gate", sample.pocket < 0 ? "unconfirmed" : "Pocket " + (sample.pocket + 1));
+            telemetry.addData("Closest / error / edge px", "%d / %.3f / %s", sample.closest + 1,
+                    sample.error, sample.edgeOffsetPx == GatePocketVision.NO_EDGE ? "?" : sample.edgeOffsetPx);
+        }
         telemetry.addData("Detector config", configSource);
         if (configWarning != null) {
             telemetry.addData("Config", configWarning);

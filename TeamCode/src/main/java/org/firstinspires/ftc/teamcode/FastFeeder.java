@@ -421,6 +421,7 @@ public final class FastFeeder {
         int need = Math.max(1, BiobuzzMechanisms.GATE_CAMERA_DEBOUNCE_READS);
         double timeout = Math.max(0.05, BiobuzzMechanisms.GATE_CAMERA_TIMEOUT_SECONDS);
         GatePose previous = pose;
+        long lastFrame = gate.poseTimestamp();
         while (host.opModeIsActive() && !pastPlanDeadline(host) && move.seconds() < timeout) {
             Result tip = pauseForTip(host, tipWatch);
             if (tip == Result.TIP) {
@@ -437,8 +438,21 @@ public final class FastFeeder {
             }
             previous = pose;
             if (pose.paint == target) {
-                streak++;
+                // Brake immediately; repeated control-loop reads aren't new evidence.
+                holdWheel(host, 0.0);
+                if (!moved) {
+                    detail = "target seen before commanded motion";
+                    return Passage.INDEX;
+                }
+                if (gate.poseTimestamp() > lastFrame) {
+                    streak++;
+                }
             } else {
+                if (streak > 0) {
+                    holdWheel(host, 0.0);
+                    detail = "lost target during confirmation";
+                    return Passage.INDEX;
+                }
                 streak = 0;
                 if (pose.paint != start) {
                     holdWheel(host, 0.0);
@@ -446,11 +460,12 @@ public final class FastFeeder {
                     return Passage.INDEX;
                 }
             }
+            lastFrame = gate.poseTimestamp();
             if (streak >= need) {
                 holdWheel(host, 0.0);
                 break;
             }
-            if (host.flywheelReady()) {
+            if (streak == 0 && host.flywheelReady()) {
                 holdWheel(host, gate.power());
                 moved = true;
             } else {

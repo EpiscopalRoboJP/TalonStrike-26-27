@@ -69,7 +69,7 @@ def fit(frames):
 
 
 class CenterModel:
-    def __init__(self, weights, threshold=.4):
+    def __init__(self, weights, threshold=.38):
         self.weights = np.asarray(weights, dtype=np.float32)
         self.threshold = float(np.float32(threshold))
         if (self.weights.shape != (COEFFICIENTS,) or not np.isfinite(self.weights).all()

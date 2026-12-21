@@ -80,13 +80,18 @@ public final class PollenCenterModel implements AutoCloseable {
         }
     }
 
-    List<Point> predict(Mat frame) {
+    void capture(Mat frame) {
         int channels = frame.channels();
         if (frame.cols() != 1280 || frame.rows() != 720 || frame.depth() != CvType.CV_8U
                 || (channels != 3 && channels != 4)) {
             throw new IllegalArgumentException("Pollen center model requires 1280x720 RGB(A)");
         }
         Imgproc.resize(frame, thumbnail, SIZE, 0, 0, Imgproc.INTER_AREA);
+    }
+
+    /** The caller owns the thumbnail exclusively until prediction completes. */
+    List<Point> predictCaptured() {
+        int channels = thumbnail.channels();
         thumbnail.get(0, 0, pixels);
         for (int i = 0; i < PIXELS; i++) {
             int offset = channels * i;

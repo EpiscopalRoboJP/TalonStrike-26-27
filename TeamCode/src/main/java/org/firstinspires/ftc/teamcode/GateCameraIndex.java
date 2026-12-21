@@ -19,6 +19,7 @@ public final class GateCameraIndex {
     private final PollenCamera camera;
     private final GateAngleCalibration calibration;
     private final boolean throatPresent;
+    private long poseTimestamp;
     private final GateEstimateLimits limits = GateEstimateLimits.defaults();
 
     private GateCameraIndex(PollenCamera camera, GateAngleCalibration calibration, boolean throatPresent) {
@@ -54,9 +55,12 @@ public final class GateCameraIndex {
         if (processor == null) {
             return GatePose.of(GatePose.Kind.MISSING, "Webcam 1 absent");
         }
+        // Pair the feature and capture time from a single camera callback.
+        GateVisionProcessor.Observation observation = processor.observation();
+        poseTimestamp = observation.timestamp;
         return GateAngleEstimator.estimate(
-                processor.feature(),
-                processor.receivedNanos(),
+                observation.feature,
+                poseTimestamp,
                 System.nanoTime(),
                 calibration,
                 previous,
@@ -65,6 +69,10 @@ public final class GateCameraIndex {
                 processor.roi(),
                 processor.masks(),
                 limits);
+    }
+
+    long poseTimestamp() {
+        return poseTimestamp;
     }
 
     public GatePaint nextPaint(GatePaint current) {
