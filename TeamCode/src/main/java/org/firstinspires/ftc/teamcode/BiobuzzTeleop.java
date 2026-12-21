@@ -12,11 +12,13 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.vision.GatePocketVision;
 import org.firstinspires.ftc.teamcode.vision.PollenCamera;
 import org.firstinspires.ftc.teamcode.vision.PollenPracticeRecorder;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionResult;
 
 import java.io.File;
+import java.io.IOException;
 
 /**
  * Teleop for GoBilda mecanum drive with a continuous-rotation intake.
@@ -72,6 +74,9 @@ public class BiobuzzTeleop extends LinearOpMode {
     private PollenCamera pollenCamera;
     private PollenPracticeRecorder recorder;
     private boolean recordPractice;
+    private final GatePocketIndex gateIndex = new GatePocketIndex();
+    private GatePocketVision gatePockets;
+    private String pocketLoadError;
 
     private static final double JOYSTICK_DEADZONE = 0.05;
     private static final double TRIGGER_PRESSED = 0.5;
@@ -111,9 +116,11 @@ public class BiobuzzTeleop extends LinearOpMode {
                 telemetry.addData("Status", "Initialized");
                 telemetry.addData("Ball camera", pollenCamera == null ? "unavailable" : pollenCamera.state());
                 telemetry.addData("Practice photos (GP1 Y)", recordPractice ? "ON" : "off");
+                addGatePocketTelemetry();
                 telemetry.update();
                 sleep(20);
             }
+            gateIndex.rememberButtons(gamepad2.dpad_up, gamepad2.dpad_down);
             if (recordPractice && opModeIsActive()) {
                 recorder.start();
             }
@@ -136,6 +143,9 @@ public class BiobuzzTeleop extends LinearOpMode {
             }
             if (recorder != null) {
                 recorder.close();
+            }
+            if (gatePockets != null) {
+                gatePockets.close();
             }
         }
     }
@@ -186,7 +196,15 @@ public class BiobuzzTeleop extends LinearOpMode {
         File recordingDirectory = AppUtil.getInstance()
                 .getSettingsFile("pollen_practice_" + System.currentTimeMillis());
         recorder = new PollenPracticeRecorder(recordingDirectory);
-        pollenCamera = PollenCamera.openIfConfigured(hardwareMap, recorder);
+        File pocketsDirectory = AppUtil.getInstance().getSettingsFile(GatePocketVision.DIRECTORY);
+        if (pocketsDirectory.isDirectory()) {
+            try {
+                gatePockets = GatePocketVision.load(pocketsDirectory);
+            } catch (IOException | RuntimeException exception) {
+                pocketLoadError = exception.getMessage();
+            }
+        }
+        pollenCamera = PollenCamera.openIfConfigured(hardwareMap, recorder, gatePockets);
     }
 
     private void getGamepadInputs() {
@@ -236,15 +254,8 @@ public class BiobuzzTeleop extends LinearOpMode {
         laucherPower = launcherCap * joystickExponentialCurve(deadzone(gamepad2.right_stick_y));
         intakePower = joystickExponentialCurve(deadzone(gamepad2.left_stick_y));
 
-        boolean gateForward = gamepad2.dpad_up;
-        boolean gateBack = gamepad2.dpad_down;
-        if (gateForward && !gateBack) {
-            gatePower = BiobuzzMechanisms.GATE_POWER;
-        } else if (gateBack && !gateForward) {
-            gatePower = -BiobuzzMechanisms.GATE_POWER;
-        } else {
-            gatePower = 0.0;
-        }
+        gatePower = gateIndex.update(gamepad2.dpad_up, gamepad2.dpad_down,
+                gatePockets == null ? null : gatePockets.reading(), System.nanoTime());
 
         boolean retractHeld = gamepad2.left_bumper;
         boolean deployHeld = gamepad2.right_bumper;
@@ -523,13 +534,8 @@ public class BiobuzzTeleop extends LinearOpMode {
             telemetry.addData("Practice photos", "%d saved — %s", recorder.saved(), recorder.status());
         }
         telemetry.addData("Laucher", "%.2f power  %.0f ticks/s", laucherPower, launcherTicksPerSec);
-        if (gatePower > 0.0) {
-            telemetry.addData("Gate", "forward %.2f", BiobuzzMechanisms.GATE_POWER);
-        } else if (gatePower < 0.0) {
-            telemetry.addData("Gate", "back %.2f", BiobuzzMechanisms.GATE_POWER);
-        } else {
-            telemetry.addData("Gate", "stopped");
-        }
+        telemetry.addData("Gate", "%s (power %+.2f)", gateIndex.status(), gatePower);
+        addGatePocketTelemetry();
         if (javelinPower > 0.0) {
             telemetry.addData("Javelin", "retracting");
         } else if (javelinPower < 0.0) {
@@ -546,8 +552,7 @@ public class BiobuzzTeleop extends LinearOpMode {
         telemetry.addLine("GP1 X: toggle shooting defense mode");
         telemetry.addLine("GP2 left stick: intake");
         telemetry.addLine("GP2 right stick: launcher");
-        telemetry.addLine("GP2 dpad up: gate forward");
-        telemetry.addLine("GP2 dpad down: gate back");
+        telemetry.addLine("GP2 dpad up/down: next/previous gate pocket");
         telemetry.addLine("GP2 both triggers + dpad right: toggle rainbow lights");
         telemetry.addLine("GP2 left bumper: hold to retract javelin");
         telemetry.addLine("GP2 right bumper: hold to deploy javelin");
@@ -555,5 +560,18 @@ public class BiobuzzTeleop extends LinearOpMode {
         telemetry.addLine("RGB2 defense: red adjusting, orange hold, rainbow fight");
         telemetry.addLine("RGB2 green when launcher encoder holds shoot speed");
         telemetry.update();
+    }
+
+    private void addGatePocketTelemetry() {
+        if (gatePockets == null) {
+            telemetry.addData("Gate pocket", pocketLoadError == null ? "References unavailable" : pocketLoadError);
+        } else {
+            GatePocketVision.Reading reading = gatePockets.reading();
+            telemetry.addData("Gate pocket", reading.timestamp == 0 ? "Waiting for camera"
+                    : reading.pocket < 0 ? "Between references" : Integer.toString(reading.pocket + 1));
+            if (reading.timestamp != 0) {
+                telemetry.addData("Closest gate reference", "%d (error %.3f)", reading.closest + 1, reading.error);
+            }
+        }
     }
 }

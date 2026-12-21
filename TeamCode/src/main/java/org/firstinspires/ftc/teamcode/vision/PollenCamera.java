@@ -36,7 +36,12 @@ public final class PollenCamera {
     }
 
     public static PollenCamera openIfConfigured(HardwareMap hardwareMap, PollenPracticeRecorder recorder) {
-        return open(hardwareMap, false, recorder, true);
+        return openIfConfigured(hardwareMap, recorder, null);
+    }
+
+    public static PollenCamera openIfConfigured(HardwareMap hardwareMap, PollenPracticeRecorder recorder,
+                                                GatePocketVision pockets) {
+        return open(hardwareMap, false, recorder, true, pockets);
     }
 
     /**
@@ -44,11 +49,12 @@ public final class PollenCamera {
      * for AprilTags; the SDK keeps a single portal per camera.
      */
     public static PollenCamera openShared(HardwareMap hardwareMap) {
-        return open(hardwareMap, true, null, false);
+        return open(hardwareMap, true, null, false, null);
     }
 
     private static PollenCamera open(HardwareMap hardwareMap, boolean withGate,
-                                     PollenPracticeRecorder recorder, boolean useCenters) {
+                                     PollenPracticeRecorder recorder, boolean useCenters,
+                                     GatePocketVision pockets) {
         WebcamName webcam;
         try {
             webcam = hardwareMap.get(WebcamName.class, WEBCAM_NAME);
@@ -71,6 +77,9 @@ public final class PollenCamera {
                     .setStreamFormat(VisionPortal.StreamFormat.MJPEG);
             if (recorder != null) {
                 builder.addProcessor(recorder);
+            }
+            if (pockets != null) {
+                builder.addProcessor(pockets);
             }
             builder.addProcessor(processor);
             if (gate != null) {
