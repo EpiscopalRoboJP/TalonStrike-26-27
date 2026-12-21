@@ -7,6 +7,8 @@ import org.json.JSONObject;
 import org.opencv.core.Rect;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -65,14 +67,20 @@ public final class PollenVisionConfig {
         return fromObject(new JSONObject(json));
     }
 
+    public static PollenVisionConfig load(File file) throws IOException, JSONException {
+        try (InputStream input = new FileInputStream(file)) {
+            return parse(readAll(input));
+        }
+    }
+
     /**
      * Same starting numbers as pollen_vision.json and vision/pollen_detect.py.
      * Used only when the asset cannot be read.
      */
     public static PollenVisionConfig defaults() {
         return new PollenVisionConfig(
-                640,
-                480,
+                1280,
+                720,
                 new double[]{15, 15, 180},
                 new double[]{40, 255, 255},
                 0,

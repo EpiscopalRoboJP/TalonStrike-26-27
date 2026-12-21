@@ -11,8 +11,12 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.vision.PollenCamera;
+import org.firstinspires.ftc.teamcode.vision.PollenPracticeRecorder;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionResult;
+
+import java.io.File;
 
 /**
  * Teleop for GoBilda mecanum drive with a continuous-rotation intake.
@@ -66,6 +70,8 @@ public class BiobuzzTeleop extends LinearOpMode {
             new BiobuzzMechanisms.LauncherSpeedTracker();
     private RgbIndicator indicator;
     private PollenCamera pollenCamera;
+    private PollenPracticeRecorder recorder;
+    private boolean recordPractice;
 
     private static final double JOYSTICK_DEADZONE = 0.05;
     private static final double TRIGGER_PRESSED = 0.5;
@@ -93,13 +99,24 @@ public class BiobuzzTeleop extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        initHardware();
-
         try {
-            telemetry.addData("Status", "Initialized");
-            telemetry.update();
-
-            waitForStart();
+            initHardware();
+            boolean previousY = false;
+            while (opModeInInit()) {
+                boolean y = gamepad1.y;
+                if (y && !previousY && pollenCamera != null) {
+                    recordPractice = !recordPractice;
+                }
+                previousY = y;
+                telemetry.addData("Status", "Initialized");
+                telemetry.addData("Ball camera", pollenCamera == null ? "unavailable" : pollenCamera.state());
+                telemetry.addData("Practice photos (GP1 Y)", recordPractice ? "ON" : "off");
+                telemetry.update();
+                sleep(20);
+            }
+            if (recordPractice && opModeIsActive()) {
+                recorder.start();
+            }
 
             while (opModeIsActive()) {
                 updateOdometry();
@@ -116,6 +133,9 @@ public class BiobuzzTeleop extends LinearOpMode {
             if (pollenCamera != null) {
                 pollenCamera.close();
                 pollenCamera = null;
+            }
+            if (recorder != null) {
+                recorder.close();
             }
         }
     }
@@ -163,7 +183,10 @@ public class BiobuzzTeleop extends LinearOpMode {
         holdPose = currentPose;
 
         indicator = RgbIndicator.attach(hardwareMap);
-        pollenCamera = PollenCamera.openIfConfigured(hardwareMap);
+        File recordingDirectory = AppUtil.getInstance()
+                .getSettingsFile("pollen_practice_" + System.currentTimeMillis());
+        recorder = new PollenPracticeRecorder(recordingDirectory);
+        pollenCamera = PollenCamera.openIfConfigured(hardwareMap, recorder);
     }
 
     private void getGamepadInputs() {
@@ -489,6 +512,15 @@ public class BiobuzzTeleop extends LinearOpMode {
         } else {
             PollenVisionResult balls = pollenCamera.result();
             telemetry.addData("Balls", "front %d  storage %d", balls.frontCount, balls.storageCount);
+            telemetry.addData("Ball detector", pollenCamera.usesLearnedCenters() ? "learned centers" : "yellow blobs");
+            for (int i = 0; i < balls.storage.balls.size(); i++) {
+                PollenVisionResult.Ball ball = balls.storage.balls.get(i);
+                telemetry.addData("Bay ball " + (i + 1), "%.0f%% across, %.0f%% down",
+                        100 * balls.storage.normalizedX(ball), 100 * balls.storage.normalizedY(ball));
+            }
+        }
+        if (recordPractice) {
+            telemetry.addData("Practice photos", "%d saved — %s", recorder.saved(), recorder.status());
         }
         telemetry.addData("Laucher", "%.2f power  %.0f ticks/s", laucherPower, launcherTicksPerSec);
         if (gatePower > 0.0) {

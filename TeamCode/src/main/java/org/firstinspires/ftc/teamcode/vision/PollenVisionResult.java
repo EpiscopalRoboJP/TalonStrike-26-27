@@ -41,6 +41,14 @@ public final class PollenVisionResult {
         public static Zone empty(String name) {
             return new Zone(name, new Rect(), Collections.<Ball>emptyList());
         }
+
+        public double normalizedX(Ball ball) {
+            return (ball.centerX - rect.x) / rect.width;
+        }
+
+        public double normalizedY(Ball ball) {
+            return (ball.centerY - rect.y) / rect.height;
+        }
     }
 
     public static final class Ball {

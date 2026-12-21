@@ -69,3 +69,71 @@ Run these on the robot before trusting the feeder. Record the clock and the hits
 ## Gate camera
 
 The three painted paddles can be read by the ball camera. That path is off. `GATE_CAMERA_INDEX_ENABLED` stays false, and Cycle keeps the throat feed above, until Gate Paddle Bench has been run. See `docs/gate-paddle.md`. Turning the flag on does not replace the throat. If the camera then loses the paddle, the gate stops instead of using the timed pulse.
+
+## Pollen bay camera calibration
+
+`Pollen Vision Test` uses Webcam 1 at 1280×720 and shows each storage
+ball's image center and bay-relative percentages (left to right, top to
+bottom in the camera view). These coordinates describe the image; a
+measured bay mapping is needed to turn them into physical distances.
+
+Use gamepad 1 `X` in `Pollen Vision Test` to save raw frames as
+`/sdcard/VisionPortal-pollen-<timestamp>.png` on the Control Hub. Capture an
+empty bay, one ball at several locations, and multiple balls including
+touching and partially obscured layouts. Label the pixel centers of every
+visible ball inside the two configured rectangles, using separate layouts
+for validation. Paths below are relative to `labels.json`:
+
+```json
+{
+  "train": [
+    {"image": "train-one.png", "centers": [[500, 310]]},
+    {"image": "train-empty.png", "centers": []}
+  ],
+  "validation": [
+    {"image": "validation-two.png", "centers": [[510, 290], [602, 382]]}
+  ]
+}
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m vision.pollen_calibrate labels.json --output tuned-pollen.json
+```
+
+Review misses, false positives, and center error on the validation
+frames. To test a candidate without changing match code, push the JSON to
+`/sdcard/FIRST/settings/pollen_vision_bench.json` and re-init `Pollen Vision Test`.
+After live validation, the shared match config is
+`TeamCode/src/main/assets/pollen_vision.json`. Use the throat sensor to confirm
+each exit when testing feed sequencing based on bay position.
+
+The alternative center model scores the surrounding image pattern at each
+location. It can produce separate center estimates for touching balls and
+uses the same labels, including empty frames at different paddle angles:
+
+```powershell
+.\.venv\Scripts\python.exe -m vision.pollen_centers labels.json --output pollen_centers.bin
+adb push pollen_centers.bin /sdcard/FIRST/settings/pollen_centers.bin
+```
+
+Re-init `Pollen Vision Test` to see the learned centers. `B` toggles to the
+yellow-mask view for comparison. Use the same fixed 1280×720 camera view
+as the training captures. To check an individual capture on the laptop,
+run `python -m vision.pollen_centers --model pollen_centers.bin --image capture.png`.
+
+### Collect data during practice
+
+In **BiobuzzTeleop → Init**, press **gamepad 1 Y** to arm practice photos.
+After **Start**, play with the regular controls. TeleOp saves one unannotated
+JPEG per second when Webcam 1 is streaming. The saved count and session
+folder are on telemetry. Recording ends at **Stop** and is off each time
+TeleOp initializes.
+
+```powershell
+adb pull /sdcard/FIRST/settings/pollen_practice_<session> .
+```
+
+If `pollen_centers.bin` is installed, TeleOp shows learned ball centers as
+bay-relative percentages. Otherwise it uses the bundled yellow detector.
+These readings are advisory. TeleOp still requires `Gate` configured as
+a continuous-rotation servo.

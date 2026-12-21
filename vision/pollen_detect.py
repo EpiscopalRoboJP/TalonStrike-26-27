@@ -34,8 +34,8 @@ ASSET_CONFIG = (
 
 def default_config():
     return {
-        "width": 640,
-        "height": 480,
+        "width": 1280,
+        "height": 720,
         "hsv_low": [15, 15, 180],
         "hsv_high": [40, 255, 255],
         "blur_size": 0,
@@ -116,8 +116,10 @@ def detect(frame_bgr, config):
     for ball in find_balls(mask, config, width, height):
         center = ball["center"]
         if point_inside(center, front_rect):
+            ball["zone_center"] = zone_center(center, front_rect)
             front_balls.append(ball)
         elif point_inside(center, storage_rect):
+            ball["zone_center"] = zone_center(center, storage_rect)
             storage_balls.append(ball)
 
     return {
@@ -167,6 +169,11 @@ def region_rect(region, width, height):
 def point_inside(center, rect):
     x, y, rect_w, rect_h = rect
     return x <= center[0] < x + rect_w and y <= center[1] < y + rect_h
+
+
+def zone_center(center, rect):
+    x, y, width, height = rect
+    return (center[0] - x) / width, (center[1] - y) / height
 
 
 def empty_result():

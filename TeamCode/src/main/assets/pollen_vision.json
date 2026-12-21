@@ -1,6 +1,6 @@
 {
-  "width": 640,
-  "height": 480,
+  "width": 1280,
+  "height": 720,
   "hsv_low": [15, 15, 180],
   "hsv_high": [40, 255, 255],
   "blur_size": 0,

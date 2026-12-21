@@ -1,11 +1,16 @@
 package org.firstinspires.ftc.teamcode.vision;
 
 import android.util.Size;
+import android.util.Log;
 
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.vision.VisionPortal;
+
+import java.io.File;
+import java.io.IOException;
 
 /**
  * Downward pollen camera used by teleop. Missing from the robot configuration
@@ -27,7 +32,11 @@ public final class PollenCamera {
 
     /** Ball camera only. TeleOp uses this and does not run the gate mask. */
     public static PollenCamera openIfConfigured(HardwareMap hardwareMap) {
-        return open(hardwareMap, false);
+        return openIfConfigured(hardwareMap, null);
+    }
+
+    public static PollenCamera openIfConfigured(HardwareMap hardwareMap, PollenPracticeRecorder recorder) {
+        return open(hardwareMap, false, recorder, true);
     }
 
     /**
@@ -35,10 +44,11 @@ public final class PollenCamera {
      * for AprilTags; the SDK keeps a single portal per camera.
      */
     public static PollenCamera openShared(HardwareMap hardwareMap) {
-        return open(hardwareMap, true);
+        return open(hardwareMap, true, null, false);
     }
 
-    private static PollenCamera open(HardwareMap hardwareMap, boolean withGate) {
+    private static PollenCamera open(HardwareMap hardwareMap, boolean withGate,
+                                     PollenPracticeRecorder recorder, boolean useCenters) {
         WebcamName webcam;
         try {
             webcam = hardwareMap.get(WebcamName.class, WEBCAM_NAME);
@@ -47,7 +57,8 @@ public final class PollenCamera {
         }
 
         PollenVisionConfig config = loadConfig(hardwareMap);
-        PollenVisionProcessor processor = new PollenVisionProcessor(config);
+        PollenCenterModel model = useCenters ? loadCenters(config) : null;
+        PollenVisionProcessor processor = new PollenVisionProcessor(config, model);
         GateVisionProcessor gate = null;
         if (withGate) {
             gate = new GateVisionProcessor();
@@ -55,10 +66,13 @@ public final class PollenCamera {
         }
         try {
             VisionPortal.Builder builder = new VisionPortal.Builder()
-                    .addProcessor(processor)
                     .setCamera(webcam)
                     .setCameraResolution(new Size(config.width, config.height))
                     .setStreamFormat(VisionPortal.StreamFormat.MJPEG);
+            if (recorder != null) {
+                builder.addProcessor(recorder);
+            }
+            builder.addProcessor(processor);
             if (gate != null) {
                 builder.addProcessor(gate);
             }
@@ -74,6 +88,14 @@ public final class PollenCamera {
 
     public boolean hasReading() {
         return processor.hasReading();
+    }
+
+    public VisionPortal.CameraState state() {
+        return portal.getCameraState();
+    }
+
+    public boolean usesLearnedCenters() {
+        return processor.usesLearnedCenters();
     }
 
     public PollenVisionResult result() {
@@ -98,5 +120,17 @@ public final class PollenCamera {
         } catch (Exception exception) {
             return PollenVisionConfig.defaults();
         }
+    }
+
+    private static PollenCenterModel loadCenters(PollenVisionConfig config) {
+        File model = AppUtil.getInstance().getSettingsFile(PollenCenterModel.FILE_NAME);
+        if (config.width == 1280 && config.height == 720 && model.isFile()) {
+            try {
+                return PollenCenterModel.load(model);
+            } catch (IOException exception) {
+                Log.w("PollenCamera", "Cannot load pollen centers", exception);
+            }
+        }
+        return null;
     }
 }

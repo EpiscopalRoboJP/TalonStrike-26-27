@@ -8,12 +8,16 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.robotcore.external.hardware.camera.controls.ExposureControl;
 import org.firstinspires.ftc.robotcore.external.hardware.camera.controls.GainControl;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.vision.VisionPortal;
 
 import org.firstinspires.ftc.teamcode.vision.PollenVisionConfig;
+import org.firstinspires.ftc.teamcode.vision.PollenCenterModel;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionProcessor;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionResult;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,11 +34,14 @@ import java.util.concurrent.TimeUnit;
 @TeleOp(name = "Pollen Vision Test", group = "TeamCode")
 public class PollenVisionTest extends LinearOpMode {
     private static final String WEBCAM_NAME = "Webcam 1";
+    private static final String BENCH_CONFIG = "pollen_vision_bench.json";
     private static final VisionPortal.StreamFormat STREAM_FORMAT = VisionPortal.StreamFormat.MJPEG;
 
     private VisionPortal portal;
     private PollenVisionProcessor processor;
     private String configWarning;
+    private String configSource = "bundled";
+    private boolean centerModelLoaded;
     private String controlWarning;
 
     private boolean manualExposure;
@@ -49,6 +56,8 @@ public class PollenVisionTest extends LinearOpMode {
 
     private boolean lastManual;
     private boolean lastMask;
+    private boolean lastCapture;
+    private String lastCaptureName;
     private boolean lastExposureUp;
     private boolean lastExposureDown;
     private boolean lastGainUp;
@@ -80,9 +89,20 @@ public class PollenVisionTest extends LinearOpMode {
     }
 
     private PollenVisionConfig loadConfig() {
+        File benchConfig = AppUtil.getInstance().getSettingsFile(BENCH_CONFIG);
+        if (benchConfig.isFile()) {
+            try {
+                PollenVisionConfig config = PollenVisionConfig.load(benchConfig);
+                configSource = BENCH_CONFIG;
+                return config;
+            } catch (Exception exception) {
+                configWarning = BENCH_CONFIG + ": " + exception.getMessage();
+            }
+        }
         try {
             return PollenVisionConfig.load(hardwareMap.appContext);
         } catch (Exception exception) {
+            configSource = "defaults";
             configWarning = exception.getMessage();
             return PollenVisionConfig.defaults();
         }
@@ -101,7 +121,17 @@ public class PollenVisionTest extends LinearOpMode {
             return false;
         }
 
-        processor = new PollenVisionProcessor(config);
+        PollenCenterModel model = null;
+        File modelFile = AppUtil.getInstance().getSettingsFile(PollenCenterModel.FILE_NAME);
+        if (modelFile.isFile()) {
+            try {
+                model = PollenCenterModel.load(modelFile);
+                centerModelLoaded = true;
+            } catch (IOException exception) {
+                configWarning = exception.getMessage();
+            }
+        }
+        processor = new PollenVisionProcessor(config, model);
         portal = new VisionPortal.Builder()
                 .addProcessor(processor)
                 .setCamera(webcam)
@@ -231,9 +261,17 @@ public class PollenVisionTest extends LinearOpMode {
             processor.setShowMask(!processor.getShowMask());
         }
         lastMask = maskPressed;
+        boolean capturePressed = gamepad1.x;
+        if (capturePressed && !lastCapture
+                && portal.getCameraState() == VisionPortal.CameraState.STREAMING) {
+            lastCaptureName = "pollen-" + System.currentTimeMillis();
+            portal.saveNextFrameRaw(lastCaptureName);
+        }
+        lastCapture = capturePressed;
 
         PollenVisionResult result = processor.getResult();
         telemetry.addData("Camera", portal.getCameraState());
+        telemetry.addData("Detector config", configSource);
         if (configWarning != null) {
             telemetry.addData("Config", configWarning);
         }
@@ -246,7 +284,17 @@ public class PollenVisionTest extends LinearOpMode {
         }
         telemetry.addData("Front", result.frontCount);
         telemetry.addData("Storage", result.storageCount);
-        telemetry.addData("View", processor.getShowMask() ? "mask" : "color");
+        for (int i = 0; i < result.storage.balls.size(); i++) {
+            PollenVisionResult.Ball ball = result.storage.balls.get(i);
+            telemetry.addData("Bay ball " + (i + 1), "(%.0f, %.0f) px; bay (%.0f%%, %.0f%%)",
+                    ball.centerX, ball.centerY,
+                    100 * result.storage.normalizedX(ball), 100 * result.storage.normalizedY(ball));
+        }
+        if (lastCaptureName != null) {
+            telemetry.addData("Raw capture requested", lastCaptureName);
+        }
+        telemetry.addData("View", processor.getShowMask() ? "yellow mask"
+                : centerModelLoaded ? "learned centers" : "color");
         if (!cameraControlsSupported && cameraControlsReady) {
             telemetry.addData("Exposure", "not supported");
         } else if (!manualExposure) {
@@ -256,7 +304,7 @@ public class PollenVisionTest extends LinearOpMode {
             telemetry.addData("Gain", "%d  (%d - %d)", myGain, minGain, maxGain);
         }
         telemetry.addLine("3 dots, Camera Stream, to see boxes");
-        telemetry.addLine("A: manual exposure    B: mask");
+        telemetry.addLine("A: manual exposure    B: mask    X: save raw frame");
         telemetry.addLine("Dpad up/down exposure, left/right gain");
         telemetry.update();
     }
