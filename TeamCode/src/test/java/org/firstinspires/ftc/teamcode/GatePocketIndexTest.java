@@ -12,11 +12,24 @@ public class GatePocketIndexTest {
     }
 
     @Test
+    public void fixedTargetsIgnorePreviousStopErrors() {
+        for (int stop = 0; stop < 360; stop += 120) {
+            for (double miss : new double[]{-9, -3.2, 0, 2.5, 9}) {
+                double angle = (stop + miss + 360) % 360;
+                assertEquals((stop + 120) % 360, GatePocketIndex.targetFor(angle, 1));
+                assertEquals((stop + 240) % 360, GatePocketIndex.targetFor(angle, -1));
+            }
+        }
+        assertEquals(240, GatePocketIndex.targetFor(169, 1));
+        assertEquals(120, GatePocketIndex.targetFor(169, -1));
+    }
+
+    @Test
     public void wrapsInBothDirectionsAndWaitsForNewSettledFrame() {
         for (int direction : new int[]{-1, 1}) {
             GatePocketIndex index = new GatePocketIndex();
-            int origin = direction > 0 ? 300 : 60;
-            int target = 360 - origin;
+            int origin = direction > 0 ? 240 : 120;
+            int target = 0;
             boolean up = direction > 0;
             assertTrue(direction * index.update(up, !up, sample(origin, 1), 1) > 0);
             for (int i = 1; i <= 16; i++) {
@@ -36,14 +49,29 @@ public class GatePocketIndexTest {
     @Test
     public void angleControlsMotionBetweenPocketsAndPredictionCutsPowerEarly() {
         GatePocketIndex index = new GatePocketIndex();
-        for (int i = 0; i <= 15; i++) {
+        for (int i = 0; i <= 8; i++) {
             long t = 1 + 100_000_000L * i;
-            assertEquals(.16, index.update(i == 0, false, sample(169 + 7 * i, t), t + 50_000_000), 0);
+            assertEquals(i < 4 ? .28 : .16,
+                    index.update(i == 0, false, sample(169 + 7 * i, t), t + 50_000_000), 0);
         }
-        assertEquals(0, index.update(false, false, sample(281, 1_600_000_001), 1_650_000_001), 0);
+        assertEquals(0, index.update(false, false, sample(232, 900_000_001), 950_000_001), 0);
         assertTrue(index.status().startsWith("Verifying"));
-        assertEquals(0, index.update(false, false, sample(290, 1_900_000_001), 1_950_000_001), 0);
+        assertEquals(0, index.update(false, false, sample(241, 1_200_000_001), 1_250_000_001), 0);
         assertEquals("Settled error 1.0 deg", index.status());
+    }
+
+    @Test
+    public void measuredMissDoesNotTurnNextTapIntoManualJog() {
+        GatePocketIndex index = new GatePocketIndex();
+        for (int i = 0; i <= 16; i++) {
+            long t = 1 + 100_000_000L * i;
+            index.update(i == 0, false, sample(120 + 7 * i, t), t + 50_000_000);
+        }
+        assertEquals(0, index.update(false, false, sample(243.2, 1_900_000_001), 1_950_000_001), 0);
+        assertTrue(index.status().contains("outside tolerance"));
+        assertEquals(-.28, index.update(false, true, sample(243.2, 2_100_000_001L), 2_150_000_001L), 0);
+        assertEquals("From 243 to 120 deg", index.status());
+        assertEquals(-.28, index.update(false, false, sample(239, 2_200_000_001L), 2_250_000_001L), 0);
     }
 
     @Test

@@ -1,18 +1,25 @@
 # CR gate calibration
 
-In `BiobuzzTeleop`, GP2 Up and Down request +120° and −120° from the
-current angle, respectively. No Init toggle is needed. Check that the
+In `BiobuzzTeleop`, GP2 Up advances through 0°, 120°, 240°, 0° and
+Down reverses that sequence. Within 10° of a stop, a tap targets the
+adjacent stop. Elsewhere it targets the first stop in the requested
+direction. No Init toggle is needed. Check that the
 angle is available before tapping Up or Down. Both buttons cancel. If the
 initial estimate is unavailable, hold to jog and release to stop.
-After a failed index the next press is also manual.
+After tracking loss, timeout or a gross miss over 10°, the next press
+is also manual. A smaller measured miss outside ±2° is reported, and
+the next tap uses the current angle.
+
+The gate cruises at 0.28 power and switches to the measured 0.16
+approach power for the last 45°. A short move uses approach power only.
 
 For Webcam 1, keep the original red, black and blue reference PNGs in
 `/sdcard/FIRST/settings/gate_pockets/` alongside `gate_phase.bin`.
 The numbers are image IDs: positive rotation visits 1, 3, 2.
 Phase increases with positive power. Black is assigned 240°, blue is
 near 120°, and red wraps through 0°. The original red image is offset
-from the evenly spaced phase grid. Each request is relative to the
-measured starting phase. The model assumes roughly uniform rotation
+from the evenly spaced phase grid. Targets stay fixed across moves.
+The model assumes roughly uniform rotation
 during calibration. Verify shaft movement independently.
 
 ## Capture

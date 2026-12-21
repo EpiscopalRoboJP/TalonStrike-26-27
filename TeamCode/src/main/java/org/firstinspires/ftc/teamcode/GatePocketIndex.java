@@ -7,7 +7,9 @@ final class GatePocketIndex {
     private static final long STALE_NANOS = 220_000_000L;
     private static final long MOVE_NANOS = 2_500_000_000L;
     private static final long SETTLE_NANOS = 220_000_000L;
-    private static final double MOVE_POWER = .16;
+    private static final double CRUISE_POWER = .28;
+    private static final double APPROACH_POWER = .16;
+    private static final double APPROACH_DEG = 45;
 
     private boolean previousUp;
     private boolean previousDown;
@@ -16,6 +18,8 @@ final class GatePocketIndex {
     private int direction;
     private double origin;
     private double target;
+    private double travel;
+    private boolean approaching;
     private double lastProgress;
     private long lastFrame;
     private long deadline;
@@ -25,6 +29,14 @@ final class GatePocketIndex {
     static boolean usable(GatePocketVision.Reading reading, long now) {
         return reading != null && reading.phase >= 0 && reading.phase < 360
                 && reading.timestamp > 0 && now >= reading.timestamp && now - reading.timestamp <= STALE_NANOS;
+    }
+
+    static int targetFor(double angle, int direction) {
+        // Treat coast within 10 degrees as the current stop. Otherwise take
+        // the first grid point ahead in the requested direction.
+        int sector = direction > 0 ? (int) Math.floor((angle + 10) / 120) + 1
+                : (int) Math.ceil((angle - 10) / 120) - 1;
+        return ((sector + 3) % 3) * 120;
     }
 
     void rememberButtons(boolean up, boolean down) {
@@ -62,7 +74,9 @@ final class GatePocketIndex {
             }
             direction = forward ? 1 : -1;
             origin = reading.phase;
-            target = (origin + 120 * direction + 360) % 360;
+            target = targetFor(origin, direction);
+            travel = (direction * (target - origin) + 360) % 360;
+            approaching = travel <= APPROACH_DEG;
             lastFrame = reading.timestamp;
             lastProgress = 0;
             deadline = now + MOVE_NANOS;
@@ -75,8 +89,11 @@ final class GatePocketIndex {
             if (reading.timestamp >= settleUntil) {
                 double error = (reading.phase - target + 540) % 360 - 180;
                 if (Double.isNaN(error)) return fail("Stop not confirmed");
-                String result = "Settled error " + Math.round(error * 10) / 10.0 + " deg";
-                return Math.abs(error) <= 2 ? finish(result) : fail(result);
+                // A measured miss is still a valid starting angle. Do not silently
+                // turn the next tap into a full-power jog for a small coast error.
+                String result = "Settled error " + Math.round(error * 100) / 100.0 + " deg";
+                if (Math.abs(error) > 10) return fail(result);
+                return finish(Math.abs(error) <= 2 ? result : result + " (outside tolerance)");
             }
             return now >= settleUntil + STALE_NANOS ? fail("No fresh frame after stop") : 0;
         }
@@ -87,20 +104,22 @@ final class GatePocketIndex {
         double progress = direction * ((reading.phase - origin + 540) % 360 - 180);
         double elapsed = (reading.timestamp - lastFrame) * 1e-9;
         if (elapsed < 0 || progress < -5 || progress < lastProgress - 6
-                || progress > lastProgress + 120 * elapsed + 6) {
+                || progress > lastProgress + 200 * elapsed + 6) {
             return fail("Inconsistent gate motion");
         }
         lastFrame = reading.timestamp;
         lastProgress = progress;
+        if (travel - progress <= APPROACH_DEG) approaching = true;
+        if (!approaching) return direction * CRUISE_POWER;
         // Predict travel during frame age and measured mechanical coast. No timed move.
         double speed = 360 / (direction > 0 ? 4.96 : 5.192);
         double coast = direction > 0 ? .065 : .075;
-        if (progress + speed * ((now - reading.timestamp) * 1e-9 + coast) >= 120) {
+        if (progress + speed * ((now - reading.timestamp) * 1e-9 + coast) >= travel) {
             settleUntil = now + SETTLE_NANOS;
             status = "Verifying " + Math.round(target) + " deg";
             return 0;
         }
-        return direction * MOVE_POWER;
+        return direction * APPROACH_POWER;
     }
 
     String status() {
