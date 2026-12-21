@@ -28,6 +28,7 @@ public class PollenVisionProcessor implements VisionProcessor {
     private volatile String error;
     private volatile boolean showMask;
     private volatile boolean sawFrame;
+    private boolean closed;
 
     public PollenVisionProcessor(PollenVisionConfig config) {
         this(config, null);
@@ -72,7 +73,10 @@ public class PollenVisionProcessor implements VisionProcessor {
     }
 
     @Override
-    public Object processFrame(Mat frame, long captureTimeNanos) {
+    public synchronized Object processFrame(Mat frame, long captureTimeNanos) {
+        if (closed) {
+            return null;
+        }
         try {
             boolean mask = showMask;
             result = centerModel != null && !mask
@@ -135,7 +139,11 @@ public class PollenVisionProcessor implements VisionProcessor {
             Object userContext) {
     }
 
-    public void close() {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
         detector.close();
         if (centerModel != null) {
             centerModel.close();

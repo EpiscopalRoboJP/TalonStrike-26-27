@@ -552,7 +552,7 @@ public class BiobuzzTeleop extends LinearOpMode {
         telemetry.addLine("GP1 X: toggle shooting defense mode");
         telemetry.addLine("GP2 left stick: intake");
         telemetry.addLine("GP2 right stick: launcher");
-        telemetry.addLine("GP2 dpad up/down: next/previous gate pocket");
+        telemetry.addLine("GP2 dpad up/down: gate index or hold for manual fallback");
         telemetry.addLine("GP2 both triggers + dpad right: toggle rainbow lights");
         telemetry.addLine("GP2 left bumper: hold to retract javelin");
         telemetry.addLine("GP2 right bumper: hold to deploy javelin");

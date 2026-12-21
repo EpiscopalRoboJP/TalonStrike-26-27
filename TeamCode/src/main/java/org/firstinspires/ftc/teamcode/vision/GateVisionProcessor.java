@@ -34,6 +34,7 @@ public final class GateVisionProcessor implements VisionProcessor {
     private volatile int frameWidth;
     private volatile int frameHeight;
     private volatile String error;
+    private boolean closed;
 
     public GateVisionProcessor() {
         boxPaint.setStyle(Paint.Style.STROKE);
@@ -113,7 +114,10 @@ public final class GateVisionProcessor implements VisionProcessor {
     }
 
     @Override
-    public Object processFrame(Mat frame, long captureTimeNanos) {
+    public synchronized Object processFrame(Mat frame, long captureTimeNanos) {
+        if (closed) {
+            return null;
+        }
         try {
             read(frame);
             error = null;
@@ -210,7 +214,11 @@ public final class GateVisionProcessor implements VisionProcessor {
                 boxPaint);
     }
 
-    public void close() {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
         hsv.release();
         rgb.release();
         hsvRoi.release();

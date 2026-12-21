@@ -46,6 +46,7 @@ public final class GatePocketVision implements VisionProcessor, AutoCloseable {
     private final float[] blur = new float[CELLS];
     private final float[] feature = new float[3 * CELLS];
     private volatile Reading reading = new Reading(-1, -1, Double.POSITIVE_INFINITY, 0);
+    private boolean closed;
 
     public static GatePocketVision load(File directory) throws IOException {
         GatePocketVision vision = new GatePocketVision();
@@ -85,9 +86,9 @@ public final class GatePocketVision implements VisionProcessor, AutoCloseable {
     }
 
     @Override
-    public Object processFrame(Mat frame, long captureTimeNanos) {
+    public synchronized Object processFrame(Mat frame, long captureTimeNanos) {
         // Analyze raw pixels, before any pollen overlay is drawn.
-        if (!extract(frame, false)) {
+        if (closed || !extract(frame, false)) {
             return null;
         }
         double best = Double.POSITIVE_INFINITY;
@@ -159,7 +160,12 @@ public final class GatePocketVision implements VisionProcessor, AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        // VisionPortal.close() is asynchronous; a late callback must not touch released Mats.
+        if (closed) {
+            return;
+        }
+        closed = true;
         small.release();
         gray.release();
         blurredGray.release();
