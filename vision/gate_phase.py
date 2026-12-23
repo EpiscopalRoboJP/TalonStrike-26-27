@@ -19,10 +19,68 @@ def predict(samples, query):
     i = int(errors.argmin())
     residual = float(np.sqrt(errors[i]))
     if residual > .055 or np.sqrt(np.roll(errors, -i)[9:172].min()) < residual + .008:
-        return float("nan"), residual
+        return recover(samples, query), residual
     left, right = errors[i-1], errors[(i+1) % len(errors)]
     offset = .5 * (left-right) / max(1e-10, left+right-2*errors[i])
     return float(((i+offset)*360/len(errors)) % 360), residual
+
+
+def _blue_profiles(blue_red):
+    # Yellow/orange has R above B. Its strength must not contribute to the
+    # blade profile or move the edge when a ball is below the blade.
+    chroma = np.maximum(blue_red, 0)
+
+    # Locate the bottom of a sustained color band, ignoring the first five rows.
+    # A three-row mean on each side tolerates a slightly blurred boundary.
+    rows = np.arange(chroma.shape[1])
+    boundaries = rows[15:-7]
+    before = sum(chroma[:, boundaries - step] for step in (1, 2, 3)) / 3
+    after = sum(chroma[:, boundaries + step] for step in (0, 1, 2)) / 3
+    fall = before - after
+    peak = fall.argmax(axis=1)
+    edge = boundaries[peak]
+    profiles = np.arange(len(chroma))
+    left = fall[profiles, np.maximum(peak - 1, 0)]
+    right = fall[profiles, np.minimum(peak + 1, len(boundaries) - 1)]
+    strength = fall[profiles, peak]
+    offset = .5 * (right - left) / np.maximum(1e-6, 2 * strength - left - right)
+
+    interior = edge[:, None] - np.arange(5, 11)
+    exterior = edge[:, None] + np.arange(2, 7)
+    scale = chroma[profiles[:, None], interior].mean(axis=1)
+    body = (rows >= 5) & (rows < edge[:, None] - 4)
+    coverage = (body & (chroma >= .45 * scale[:, None])).sum(axis=1) / body.sum(axis=1)
+    visible = ((peak > 0) & (peak < len(boundaries) - 1)
+               & (scale >= .14) & (strength >= np.maximum(.10, .45 * scale))
+               & (chroma[profiles[:, None], exterior].mean(axis=1) <= .25 * scale)
+               & (coverage >= .75))
+    return chroma / np.maximum(scale[:, None], .14), edge + offset, visible, interior, scale
+
+
+def recover(samples, query) -> float:
+    """Estimate phase from a distinctive blue blade edge, or return NaN."""
+    red_green, blue_red, _ = np.split(query, 3)
+    profile, edge, visible, interior, scale = _blue_profiles(blue_red[None, :])
+    green_red = -red_green[interior[0]].mean()
+    # Require B > G > R with room between both pairs. Clipped or weakly
+    # tinted surfaces can otherwise produce an apparently sharp blue edge.
+    if not visible[0] or scale[0] < .35 or not .25 * scale[0] <= green_red <= .75 * scale[0]:
+        return float("nan")
+    _, sample_blue_red, _ = np.split(samples, 3, axis=1)
+    profiles, edges, valid, _, _ = _blue_profiles(sample_blue_red)
+    edge_error = abs(edges - edge[0])
+    rows = np.arange(profile.shape[-1])
+    body = (rows >= 5) & (rows < np.minimum(edges, edge[0])[:, None] - 4)
+    difference = profiles - profile[0]
+    shape_error = np.sqrt(np.sum(body * difference**2, axis=1) / body.sum(axis=1))
+    # Require both an edge within one profile row and a close normalized shape.
+    scores = np.where(valid, np.maximum(edge_error, shape_error / .10), np.inf)
+    best = int(scores.argmin())
+    degrees = np.arange(len(samples)) * (360 / len(samples))
+    distance = abs((degrees - degrees[best] + 180) % 360 - 180)
+    if scores[best] > 1 or np.any(scores[distance >= 6] < scores[best] + .25):
+        return float("nan")
+    return float(degrees[best])
 
 
 def fit(folder, output):
