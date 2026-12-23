@@ -14,12 +14,24 @@ def feature(strip):
     return np.concatenate([r-g, b-r, light * .6]).flatten()
 
 
+DUPLICATE_RMS = .005
+
+
+def _repeated(samples, index):
+    """Return whether another calibration angle has the same profile."""
+    difference = np.mean((samples - samples[index])**2, axis=1)
+    difference[index] = np.inf
+    return bool(difference.min() < DUPLICATE_RMS**2)
+
+
 def predict(samples, query):
     errors = np.mean((samples-query)**2, axis=1)
     i = int(errors.argmin())
     residual = float(np.sqrt(errors[i]))
     if residual > .055 or np.sqrt(np.roll(errors, -i)[9:172].min()) < residual + .008:
         return recover(samples, query), residual
+    if _repeated(samples, i):
+        return float("nan"), residual
     left, right = errors[i-1], errors[(i+1) % len(errors)]
     offset = .5 * (left-right) / max(1e-10, left+right-2*errors[i])
     return float(((i+offset)*360/len(errors)) % 360), residual
@@ -78,7 +90,8 @@ def recover(samples, query) -> float:
     best = int(scores.argmin())
     degrees = np.arange(len(samples)) * (360 / len(samples))
     distance = abs((degrees - degrees[best] + 180) % 360 - 180)
-    if scores[best] > 1 or np.any(scores[distance >= 6] < scores[best] + .25):
+    if (scores[best] > 1 or np.any(scores[distance >= 6] < scores[best] + .25)
+            or _repeated(samples, best)):
         return float("nan")
     return float(degrees[best])
 
