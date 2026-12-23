@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "roi": {
+    "x": 0.18,
+    "y": 0.0,
+    "w": 0.64,
+    "h": 0.7
+  },
+  "red": {
+    "h_low_max": 12,
+    "h_high_min": 168,
+    "s_min": 90,
+    "v_min": 70
+  },
+  "blue": {
+    "h_low": 95,
+    "h_high": 130,
+    "s_min": 90,
+    "v_min": 50
+  },
+  "black": {
+    "s_max": 45,
+    "v_min": 0,
+    "v_max": 45
+  },
+  "scales": {
+    "red": 0.8335227272727272,
+    "black": 0.8335227272727272,
+    "blue": 0.8335227272727272
+  },
+  "presence": 0.08,
+  "min_total": 0.08,
+  "balance_axis": "y",
+  "balance_sign": 1,
+  "centroid_deadzone": 0.08,
+  "balance_neutral_x": {
+    "red": 0.008778459441036057,
+    "black": 0.0,
+    "blue": 0.0
+  },
+  "balance_neutral_y": {
+    "red": -0.11772479395178792,
+    "black": 0.0,
+    "blue": 0.0
+  },
+  "ref_top": 278.3,
+  "ref_bottom": 161.0,
+  "ref_height": 151.5,
+  "black_v_max": 45,
+  "canny_low": 50,
+  "canny_high": 140,
+  "keystone_deadzone": 0.08,
+  "perspective_sign": 1,
+  "samples": []
+}

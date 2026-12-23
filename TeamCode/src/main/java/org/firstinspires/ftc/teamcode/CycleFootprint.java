@@ -42,17 +42,21 @@ final class CycleFootprint {
                         >= turnRadius + TURN_GAP;
     }
 
-    boolean canTranslate(Pose2d from, double x, double y) {
+    boolean canTranslate(Pose2d from, double x, double y, boolean gardenContact) {
         if (!finite(from) || !Double.isFinite(x) || !Double.isFinite(y)) {
+            return false;
+        }
+        // The reference point stays in the field. Flush contact is still inside.
+        if (Math.abs(x) > FIELD || Math.abs(y) > FIELD) {
             return false;
         }
         double fx = from.position.x;
         double fy = from.position.y;
         double heading = from.heading.toDouble();
-        return wallSafe(fx, x, extent(heading, 1, 0))
-                && wallSafe(-fx, -x, extent(heading, -1, 0))
-                && wallSafe(fy, y, extent(heading, 0, 1))
-                && wallSafe(-fy, -y, extent(heading, 0, -1))
+        return wallSafe(fx, x, extent(heading, 1, 0), gardenContact)
+                && wallSafe(-fx, -x, extent(heading, -1, 0), gardenContact)
+                && wallSafe(fy, y, extent(heading, 0, 1), gardenContact)
+                && wallSafe(-fy, -y, extent(heading, 0, -1), gardenContact)
                 // Every route leg stays on one clear side of the inflated hive box.
                 && (Math.max(fx, x) + extent(heading, 1, 0) <= -HIVE_X - LIVE_DRIVE_GAP
                     || Math.min(fx, x) - extent(heading, -1, 0) >= HIVE_X + LIVE_DRIVE_GAP
@@ -60,12 +64,18 @@ final class CycleFootprint {
                     || Math.min(fy, y) - extent(heading, 0, -1) >= HIVE_Y + LIVE_DRIVE_GAP);
     }
 
-    private static boolean wallSafe(double from, double to, double extent) {
+    private static boolean wallSafe(double from, double to, double extent, boolean gardenContact) {
         double initialGap = FIELD - from - extent;
         double targetGap = FIELD - to - extent;
-        // A flush start (or a live recovery near a wall) may only pull away from that wall.
-        return initialGap >= -CONTACT_TOLERANCE
-                && targetGap >= LIVE_DRIVE_GAP
+        if (initialGap < -CONTACT_TOLERANCE) {
+            return false;
+        }
+        // A garden ram may meet the wall. Every other leg keeps the live gap and
+        // may only close distance when it is already pulling off a flush start.
+        if (gardenContact) {
+            return targetGap >= -CONTACT_TOLERANCE;
+        }
+        return targetGap >= LIVE_DRIVE_GAP
                 && (initialGap >= LIVE_DRIVE_GAP || to < from);
     }
 

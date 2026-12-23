@@ -4,89 +4,79 @@ import androidx.annotation.NonNull;
 
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Action;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
-/**
- * One aligned pickup. Stop advancing once pollen reaches the throat; only a
- * complete present-to-clear passage can count. The caller retracts from live pose.
- */
-public final class GardenPass implements Action {
+/** A straight, capped push. Front-zone pollen stops travel but does not count as held. */
+final class GardenPass implements Action {
     static final double CAP_DWELL_SECONDS = 0.25;
 
     private final BiobuzzAutoBase host;
-    private final ThroatSensor throat;
     private final Action push;
-    private final ElapsedTime phase = new ElapsedTime();
-    private boolean started;
-    private boolean sawPollen;
-    private boolean atCap;
+    private final int before;
+    private final PollenCount count = new PollenCount(System.nanoTime());
+    private long capSince;
+    private long frontSince;
+    private long lastFrontFrame;
+    boolean stuck;
+    boolean uncertain;
 
-    public boolean gained;
-    public boolean uncertain;
-
-    public GardenPass(BiobuzzAutoBase host, ThroatSensor throat, Action push) {
+    GardenPass(BiobuzzAutoBase host, Action push, int before) {
         this.host = host;
-        this.throat = throat;
         this.push = push;
+        this.before = before;
     }
 
     @Override
     public boolean run(@NonNull TelemetryPacket packet) {
-        host.stage = "pickup";
-        ThroatSensor.Reading reading = throat == null
-                ? ThroatSensor.Reading.UNAVAILABLE : throat.read();
-        if (reading == ThroatSensor.Reading.UNAVAILABLE
-                || (!started && reading == ThroatSensor.Reading.PRESENT)) {
-            return finishUncertain("throat unavailable or occupied before pickup");
+        PollenCount.Sample sample = host.pollen();
+        long now = System.nanoTime();
+        if (sample == null || !sample.fresh(now)) {
+            uncertain = true;
+            return stop();
         }
-        if (!started) {
-            started = true;
-            phase.reset();
+        int storage = count.observe(now, sample);
+        if (storage > before) {
+            return stop();
         }
-        if (reading == ThroatSensor.Reading.PRESENT) {
-            if (!sawPollen) {
-                sawPollen = true;
-                phase.reset();
+        if (sample.front > 0) {
+            if (frontSince == 0) {
+                frontSince = now;
+                lastFrontFrame = sample.timestamp;
             }
-            if (phase.seconds() >= BiobuzzMechanisms.GARDEN_STUCK_SECONDS) {
-                return finishUncertain("throat stayed blocked, count uncertain");
+            if (now - frontSince >= FastFeeder.PASSAGE_TIMEOUT_NANOS) {
+                stuck = storage == before && sample.timestamp > lastFrontFrame;
+                uncertain = !stuck;
+                return stop();
             }
-            return holdIntake();
+            return hold();
         }
-        if (sawPollen) {
-            gained = true;
-            return finish();
+        if (frontSince != 0 && capSince == 0) {
+            // The push was interrupted: keep the intake on without restarting the old follow.
+            capSince = now;
         }
-        if (atCap) {
-            return phase.seconds() < CAP_DWELL_SECONDS ? holdIntake() : finish();
+        frontSince = 0;
+        if (capSince != 0) {
+            if ((now - capSince) * 1e-9 < CAP_DWELL_SECONDS) {
+                return hold();
+            }
+            uncertain = storage != before;
+            return stop();
         }
-        if (phase.seconds() < CycleRoute.INTAKE_LEAD_SECONDS) {
-            return holdIntake();
-        }
-
-        // The slow motion profile is bounded even when the sensor sees nothing.
         if (push.run(packet)) {
             return true;
         }
-        atCap = true;
-        phase.reset();
-        return holdIntake();
+        capSince = now;
+        return hold();
     }
 
-    private boolean holdIntake() {
-        host.commandShot(0.0, BiobuzzMechanisms.INTAKE_FEED_POWER, 0.0);
+    private boolean hold() {
+        host.stopDrive();
+        host.stage = "pickup settling";
         host.refreshFeedback();
         return true;
     }
 
-    private boolean finishUncertain(String note) {
-        uncertain = true;
-        host.stageNote = note;
-        return finish();
-    }
-
-    private boolean finish() {
-        host.commandShot(0.0, 0.0, 0.0);
+    private boolean stop() {
+        host.stopDrive();
         return false;
     }
 }

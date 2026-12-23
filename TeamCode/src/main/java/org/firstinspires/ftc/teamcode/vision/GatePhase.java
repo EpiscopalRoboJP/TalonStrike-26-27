@@ -12,10 +12,23 @@ import java.io.IOException;
 
 /** Timing-calibrated visual phase, positive in the direction of positive CR power. */
 final class GatePhase implements AutoCloseable {
+    private static final int CROP_TOP = 0;
+    private static final int CROP_BOTTOM = 500;
+    private static final int CROP_LEFT = 500;
+    private static final int CROP_RIGHT = 728;
+    private static final int ROWS = 100;
+    private static final int FEATURES = 3;
+    private static final int MIN_VISIBLE_ROWS = 60;
+    private static final double MAX_CHANNEL_SHIFT = .15;
+    private static final Size STRIP_SIZE = new Size(1, ROWS);
+
     private final float[][] samples = new float[180][300];
     private final double[] errors = new double[180];
-    private final float[] query = new float[300];
-    private final byte[] pixels = new byte[400];
+    private final float[] query = new float[FEATURES * ROWS];
+    private final byte[] rgb = new byte[ROWS * 3];
+    private final byte[] rgba = new byte[ROWS * 4];
+    private final byte[] cropPixels = new byte[(CROP_BOTTOM - CROP_TOP) * (CROP_RIGHT - CROP_LEFT) * 4];
+    private final boolean[] visible = new boolean[ROWS];
     private final Mat strip = new Mat();
     double residual;
 
@@ -38,24 +51,42 @@ final class GatePhase implements AutoCloseable {
     }
 
     double estimate(Mat frame) {
-        Mat crop = frame.submat(0, 500, 500, 728);
+        Mat crop = frame.submat(CROP_TOP, CROP_BOTTOM, CROP_LEFT, CROP_RIGHT);
         try {
-            Imgproc.resize(crop, strip, new Size(1, 100), 0, 0, Imgproc.INTER_AREA);
+            Imgproc.resize(crop, strip, STRIP_SIZE, 0, 0, Imgproc.INTER_AREA);
+            readQuery(crop.channels());
+            matchUnmodified();
+            double phase = bestMatch();
+            if (Double.isFinite(phase)) {
+                return phase;
+            }
+
+            int visibleRows = findVisibleRows(crop);
+            if (visibleRows < MIN_VISIBLE_ROWS) {
+                return Double.NaN;
+            }
+            matchVisibleRows(visibleRows);
+            return bestMatch();
         } finally {
             crop.release();
         }
+    }
+
+    private void readQuery(int channels) {
+        byte[] pixels = channels == 3 ? rgb : rgba;
         strip.get(0, 0, pixels);
-        int channels = frame.channels();
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < ROWS; i++) {
             int j = i * channels;
             float r = (pixels[j] & 255) / 255f;
             float g = (pixels[j + 1] & 255) / 255f;
             float b = (pixels[j + 2] & 255) / 255f;
             query[i] = r - g;
-            query[i + 100] = b - r;
-            query[i + 200] = .2f * (r + g + b);
+            query[i + ROWS] = b - r;
+            query[i + 2 * ROWS] = .2f * (r + g + b);
         }
-        int best = 0;
+    }
+
+    private void matchUnmodified() {
         for (int i = 0; i < samples.length; i++) {
             double sum = 0;
             float[] sample = samples[i];
@@ -64,6 +95,58 @@ final class GatePhase implements AutoCloseable {
                 sum += delta * delta;
             }
             errors[i] = sum / query.length;
+        }
+    }
+
+    private int findVisibleRows(Mat crop) {
+        int channels = crop.channels();
+        int pixelsPerRow = crop.rows() / ROWS * crop.cols();
+        crop.get(0, 0, cropPixels);
+
+        int count = 0;
+        for (int row = 0; row < ROWS; row++) {
+            int yellow = 0;
+            int end = (row + 1) * pixelsPerRow * channels;
+            for (int p = row * pixelsPerRow * channels; p < end; p += channels) {
+                int r = cropPixels[p] & 255;
+                int g = cropPixels[p + 1] & 255;
+                int b = cropPixels[p + 2] & 255;
+                if (r > 130 && g > .68 * r && r - b > 35 && g - b > 30) {
+                    yellow++;
+                }
+            }
+            // Each feature row averages five image rows. Skip bins obscured by pollen.
+            visible[row] = yellow <= pixelsPerRow / 10;
+            if (visible[row]) count++;
+        }
+        return count;
+    }
+
+    private void matchVisibleRows(int visibleRows) {
+        for (int i = 0; i < samples.length; i++) {
+            float[] sample = samples[i];
+            double squaredError = 0;
+            for (int feature = 0; feature < FEATURES; feature++) {
+                int start = feature * ROWS;
+                double sum = 0;
+                double squares = 0;
+                for (int row = 0; row < ROWS; row++) {
+                    if (!visible[row]) continue;
+                    double delta = query[start + row] - sample[start + row];
+                    sum += delta;
+                    squares += delta * delta;
+                }
+                // Fit a bounded per-channel shift for changes in light and color balance.
+                double shift = Math.max(-MAX_CHANNEL_SHIFT, Math.min(MAX_CHANNEL_SHIFT, sum / visibleRows));
+                squaredError += squares - 2 * shift * sum + visibleRows * shift * shift;
+            }
+            errors[i] = Math.max(0, squaredError) / (FEATURES * visibleRows);
+        }
+    }
+
+    private double bestMatch() {
+        int best = 0;
+        for (int i = 1; i < errors.length; i++) {
             if (errors[i] < errors[best]) best = i;
         }
         residual = Math.sqrt(errors[best]);

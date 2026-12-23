@@ -1,5 +1,9 @@
 # Promotion protocol
 
+This is the original qualification sheet. For the current controls, routes,
+and revised fault cases, see [Autonomous modes](biobuzz-auto.md). No on-field
+qualification is implied by the software changes.
+
 `Cycle (test)` is not cleared for matches. Simple remains the autonomous you select. Nothing in the software switches that. This protocol has not been run. Do not fill the sheet from MeepMeep, from the kinematic sketch, or from a single driver-station pose.
 
 A run counts only on the taped official field. The loading zone is the manual size, about 23 by 11 inches including the tape, and Park is any overlap with that zone. Leave means the robot is no longer touching the perimeter wall. A hive tip is 20 points. A ball that entered the cell is not, by itself, an auto score.

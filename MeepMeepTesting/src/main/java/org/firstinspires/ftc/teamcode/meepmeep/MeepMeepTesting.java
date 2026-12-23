@@ -1,8 +1,15 @@
 package org.firstinspires.ftc.teamcode.meepmeep;
 
 import com.acmerobotics.roadrunner.Action;
+import com.acmerobotics.roadrunner.AngularVelConstraint;
+import com.acmerobotics.roadrunner.MecanumKinematics;
+import com.acmerobotics.roadrunner.MinVelConstraint;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.ProfileAccelConstraint;
+import com.acmerobotics.roadrunner.ProfileParams;
 import com.acmerobotics.roadrunner.TrajectoryActionBuilder;
+import com.acmerobotics.roadrunner.TrajectoryBuilderParams;
+import com.acmerobotics.roadrunner.TurnConstraints;
 import com.noahbres.meepmeep.MeepMeep;
 import com.noahbres.meepmeep.core.colorscheme.ColorScheme;
 import com.noahbres.meepmeep.core.colorscheme.scheme.ColorSchemeBlueDark;
@@ -11,6 +18,8 @@ import com.noahbres.meepmeep.core.colorscheme.scheme.ColorSchemeRedDark;
 import com.noahbres.meepmeep.core.colorscheme.scheme.ColorSchemeRedLight;
 import com.noahbres.meepmeep.roadrunner.DefaultBotBuilder;
 import com.noahbres.meepmeep.roadrunner.entity.RoadRunnerBotEntity;
+import com.noahbres.meepmeep.roadrunner.entity.TrajectoryActionStub;
+import com.noahbres.meepmeep.roadrunner.entity.TurnActionStub;
 
 import org.firstinspires.ftc.teamcode.AutoProfile;
 import org.firstinspires.ftc.teamcode.CycleRoute;
@@ -23,6 +32,7 @@ import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 
 import javax.imageio.ImageIO;
@@ -31,14 +41,11 @@ import javax.imageio.ImageIO;
  * Desktop preview of the autonomous routes. Run with {@code gradlew :MeepMeepTesting:run}.
  * Which route is drawn is the single {@code ROUTE} enum value below.
  *
- * MeepMeep is geometry only. Robot runs own the timing. CYCLE_PREVIEW_FEED_SECONDS
+ * Drive profiles use the robot's default motion constraints. CYCLE_PREVIEW_FEED_SECONDS
  * is a drawn pause, not a measured feed. CYCLE_PARK_AIM matches the return park
- * on purpose: a camera heading nudge is decided on the robot and is not drawn.
+ * on purpose: shooting uses the fixed pose.
  *
- * The Cycle geometry is shared with the robot in CycleRoute.
- * MeepMeep brakes at {@code -maxAccel}. The robot's min accel is
- * {@link AutoProfile#MIN_PROFILE_ACCEL}, so a stop on the field is a little longer
- * than the one drawn here.
+ * All route geometry is shared with the robot in CycleRoute.
  */
 public final class MeepMeepTesting {
     /** Change this one line to switch which auto is drawn. */
@@ -47,6 +54,8 @@ public final class MeepMeepTesting {
         FULL,
         DELAY,
         CLEARANCE,
+        PARK_D1,
+        PARK_C6,
         CYCLE,
         CYCLE_PARK_SHOT,
         CYCLE_PARK_GARDEN,
@@ -61,7 +70,7 @@ public final class MeepMeepTesting {
      * counterpart together. Park-from-return is the same drive path as the full cycle,
      * so it is not a fifth line. Any other value draws that one route.
      */
-    private static final Route ROUTE = Route.CYCLE_FAMILY;
+    private static final Route ROUTE = Route.CYCLE;
     /** For individual CYCLE_PARK_* previews; CYCLE_FAMILY keeps its two red comparisons. */
     private static final boolean BLUE_EARLY_PARK_PREVIEW = false;
     private static final int MAX_FIELD_SIZE = 960;
@@ -127,7 +136,7 @@ public final class MeepMeepTesting {
                         AutoProfile.MAX_ANG_ACCEL,
                         AutoProfile.TRACK_WIDTH_IN)
                 .build();
-        Action action = buildRoute(route, bot, start);
+        Action action = buildRoute(route, start);
         if (action != null) {
             bot.runAction(action);
         }
@@ -136,13 +145,24 @@ public final class MeepMeepTesting {
 
     /** Delay starts on the far wall. Blue Cycle uses the opposite side of the field layout. */
     private static Pose2d startPose(Route route) {
-        if (route == Route.DELAY) {
-            return AutoProfile.startOtherWall();
+        return CycleRoute.start(mode(route), blueSide(route));
+    }
+
+    private static CycleRoute.Mode mode(Route route) {
+        switch (route) {
+            case FULL:
+                return CycleRoute.Mode.FULL;
+            case DELAY:
+                return CycleRoute.Mode.DELAY;
+            case SIMPLE:
+            case CLEARANCE:
+                return CycleRoute.Mode.SIMPLE;
+            case PARK_D1:
+            case PARK_C6:
+                return CycleRoute.Mode.PARK;
+            default:
+                return CycleRoute.Mode.CYCLE;
         }
-        if (isCycle(route)) {
-            return CycleRoute.start(blueCycle(route));
-        }
-        return AutoProfile.START;
     }
 
     private static boolean isCycle(Route route) {
@@ -154,45 +174,34 @@ public final class MeepMeepTesting {
                 || route == Route.CYCLE_BLUE;
     }
 
-    private static boolean blueCycle(Route route) {
-        return route == Route.CYCLE_BLUE
+    private static boolean blueSide(Route route) {
+        return route == Route.CYCLE_BLUE || route == Route.PARK_D1
                 || (ROUTE != Route.CYCLE_FAMILY && BLUE_EARLY_PARK_PREVIEW
                 && route != Route.CYCLE && isCycle(route));
     }
 
-    private static Action buildRoute(Route route, RoadRunnerBotEntity bot, Pose2d start) {
-        if (route == Route.SIMPLE) {
-            return AutoProfile.buildSimpleAuto(bot.getDrive().actionBuilder(start), start);
+    private static Action buildRoute(Route route, Pose2d start) {
+        CycleRoute.Mode mode = mode(route);
+        CycleRoute cycle = new CycleRoute(mode, blueSide(route), start);
+        CyclePreview path = new CyclePreview(actionBuilder(start), start);
+        if (mode == CycleRoute.Mode.DELAY) {
+            path.builder = path.builder.waitSeconds(AutoProfile.DELAY_SECONDS);
         }
-        if (route == Route.FULL) {
-            return AutoProfile.buildPollenCycleAuto(bot.getDrive().actionBuilder(start), start);
+        if (mode != CycleRoute.Mode.PARK) {
+            path.append(cycle.shot(start, cycle.firstShot()));
         }
-        if (route == Route.CLEARANCE) {
-            return AutoProfile.buildClearanceParkPreview(bot.getDrive().actionBuilder(start), start);
-        }
-        if (isCycle(route)) {
-            return buildCycle(route, bot.getDrive().actionBuilder(start), start);
-        }
-        return AutoProfile.buildDelayAuto(bot.getDrive().actionBuilder(start), start);
-    }
-
-    private static Action buildCycle(Route route, TrajectoryActionBuilder builder, Pose2d start) {
-        CycleRoute cycle = new CycleRoute(blueCycle(route), start);
-        CyclePreview path = new CyclePreview(builder, start);
-        path.append(cycle.shot(start, cycle.firstShot()));
-        if (route != Route.CYCLE_PARK_SHOT) {
+        if (mode != CycleRoute.Mode.PARK && route != Route.CLEARANCE && route != Route.CYCLE_PARK_SHOT) {
             path.builder = path.builder.waitSeconds(AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
             List<CycleRoute.Pickup> pickups = cycle.pickups();
             for (int i = 0; i < pickups.size(); i++) {
                 CycleRoute.Pickup pickup = pickups.get(i);
                 path.append(cycle.lineup(path.pose, pickup));
-                path.builder = path.builder.waitSeconds(CycleRoute.INTAKE_LEAD_SECONDS);
                 path.append(cycle.push(path.pose, pickup));
                 if (route != Route.CYCLE_PARK_GARDEN || i != pickups.size() - 1) {
                     path.append(cycle.retract(path.pose));
                 }
             }
-            if (route != Route.CYCLE_PARK_GARDEN) {
+            if (mode == CycleRoute.Mode.CYCLE && route != Route.CYCLE_PARK_GARDEN) {
                 path.append(cycle.shot(path.pose, cycle.secondShot()));
                 if (route == Route.CYCLE || route == Route.CYCLE_BLUE) {
                     path.builder = path.builder.waitSeconds(AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
@@ -201,6 +210,19 @@ public final class MeepMeepTesting {
         }
         path.append(cycle.park(path.pose));
         return path.builder.build();
+    }
+
+    private static TrajectoryActionBuilder actionBuilder(Pose2d start) {
+        MecanumKinematics kinematics = new MecanumKinematics(AutoProfile.TRACK_WIDTH_IN,
+                AutoProfile.DEFAULT_FORWARD_IN_PER_TICK / AutoProfile.DEFAULT_LATERAL_IN_PER_TICK);
+        return new TrajectoryActionBuilder(TurnActionStub::new, TrajectoryActionStub::new,
+                new TrajectoryBuilderParams(1e-6, new ProfileParams(0.25, 0.1, 1e-2)),
+                start, 0.0,
+                new TurnConstraints(AutoProfile.MAX_ANG_VEL, -AutoProfile.MAX_ANG_ACCEL, AutoProfile.MAX_ANG_ACCEL),
+                new MinVelConstraint(Arrays.asList(
+                        kinematics.new WheelVelConstraint(AutoProfile.MAX_WHEEL_VEL),
+                        new AngularVelConstraint(AutoProfile.MAX_ANG_VEL))),
+                new ProfileAccelConstraint(AutoProfile.MIN_PROFILE_ACCEL, AutoProfile.MAX_PROFILE_ACCEL));
     }
 
     private static final class CyclePreview {

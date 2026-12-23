@@ -18,7 +18,6 @@ import org.firstinspires.ftc.teamcode.vision.PollenPracticeRecorder;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionResult;
 
 import java.io.File;
-import java.io.IOException;
 
 /**
  * Teleop for GoBilda mecanum drive with a continuous-rotation intake.
@@ -67,6 +66,8 @@ public class BiobuzzTeleop extends LinearOpMode {
 
     private boolean prevDpadRight;
     private boolean partyMode;
+    private boolean prevDpadLeft;
+    private boolean shootingMode;
     private double launcherTicksPerSec;
     private final BiobuzzMechanisms.LauncherSpeedTracker launcherSpeed =
             new BiobuzzMechanisms.LauncherSpeedTracker();
@@ -75,8 +76,6 @@ public class BiobuzzTeleop extends LinearOpMode {
     private PollenPracticeRecorder recorder;
     private boolean recordPractice;
     private final GatePocketIndex gateIndex = new GatePocketIndex();
-    private GatePocketVision gatePockets;
-    private String pocketLoadError;
 
     private static final double JOYSTICK_DEADZONE = 0.05;
     private static final double TRIGGER_PRESSED = 0.5;
@@ -144,9 +143,6 @@ public class BiobuzzTeleop extends LinearOpMode {
             if (recorder != null) {
                 recorder.close();
             }
-            if (gatePockets != null) {
-                gatePockets.close();
-            }
         }
     }
 
@@ -188,7 +184,8 @@ public class BiobuzzTeleop extends LinearOpMode {
         gate.setPower(0);
         stopActuators();
 
-        localizer = new ThreeDeadWheelLocalizer(hardwareMap, MecanumDrive.PARAMS.inPerTick, new Pose2d(0, 0, 0));
+        localizer = new ThreeDeadWheelLocalizer(hardwareMap, MecanumDrive.PARAMS.inPerTick,
+                MecanumDrive.PARAMS.lateralInPerTick, new Pose2d(0, 0, 0));
         updateOdometry();
         holdPose = currentPose;
 
@@ -196,15 +193,7 @@ public class BiobuzzTeleop extends LinearOpMode {
         File recordingDirectory = AppUtil.getInstance()
                 .getSettingsFile("pollen_practice_" + System.currentTimeMillis());
         recorder = new PollenPracticeRecorder(recordingDirectory);
-        File pocketsDirectory = AppUtil.getInstance().getSettingsFile(GatePocketVision.DIRECTORY);
-        if (pocketsDirectory.isDirectory()) {
-            try {
-                gatePockets = GatePocketVision.load(pocketsDirectory);
-            } catch (IOException | RuntimeException exception) {
-                pocketLoadError = exception.getMessage();
-            }
-        }
-        pollenCamera = PollenCamera.openIfConfigured(hardwareMap, recorder, gatePockets);
+        pollenCamera = PollenCamera.openMatch(hardwareMap, recorder);
     }
 
     private void getGamepadInputs() {
@@ -250,13 +239,20 @@ public class BiobuzzTeleop extends LinearOpMode {
         }
         prevDpadRight = gamepad2.dpad_right;
 
+        if (gamepad2.dpad_left && !prevDpadLeft) {
+            shootingMode = !shootingMode;
+        }
+        prevDpadLeft = gamepad2.dpad_left;
+
         double launcherCap = BiobuzzMechanisms.flywheelPowerForVoltage(readBatteryVoltage());
-        laucherPower = launcherCap * joystickExponentialCurve(deadzone(gamepad2.right_stick_y));
-        intakePower = joystickExponentialCurve(deadzone(gamepad2.left_stick_y));
+        laucherPower = shootingMode ? launcherCap
+                : launcherCap * joystickExponentialCurve(deadzone(gamepad2.right_stick_y));
+        intakePower = shootingMode ? BiobuzzMechanisms.INTAKE_FEED_POWER
+                : joystickExponentialCurve(deadzone(gamepad2.left_stick_y));
 
         String previousGateStatus = gateIndex.status();
         gatePower = gateIndex.update(gamepad2.dpad_up, gamepad2.dpad_down,
-                gatePockets == null ? null : gatePockets.reading(), System.nanoTime());
+                pollenCamera == null ? null : pollenCamera.gateReading(), System.nanoTime());
         if (!previousGateStatus.equals(gateIndex.status())) {
             android.util.Log.i("GateIndex", gateIndex.status() + ", power=" + gatePower);
         }
@@ -445,7 +441,8 @@ public class BiobuzzTeleop extends LinearOpMode {
                 holdingPosition,
                 fighting,
                 launcherAtShootSpeed(ticksPerSec),
-                partyMode);
+                partyMode,
+                shootingMode);
     }
 
     private double readLauncherTicksPerSec() {
@@ -516,6 +513,7 @@ public class BiobuzzTeleop extends LinearOpMode {
                     holdErrorX, holdErrorY, Math.toDegrees(holdErrorHeading));
         }
         telemetry.addData("Intake", "%.2f", intakePower);
+        telemetry.addData("Shooting mode", shootingMode ? "ON" : "off");
         telemetry.addData("Battery", "%.2f V", batteryVoltage);
         telemetry.addData("RGB", "%s", indicator.rgbLabel());
         telemetry.addData("RGB2", "%s", indicator.rgb2Label());
@@ -557,20 +555,22 @@ public class BiobuzzTeleop extends LinearOpMode {
         telemetry.addLine("GP2 left stick: intake");
         telemetry.addLine("GP2 right stick: launcher");
         telemetry.addLine("GP2 up/down: tap +/-120 deg or hold for manual fallback");
+        telemetry.addLine("GP2 dpad left: toggle shooting mode");
         telemetry.addLine("GP2 both triggers + dpad right: toggle rainbow lights");
         telemetry.addLine("GP2 left bumper: hold to retract javelin");
         telemetry.addLine("GP2 right bumper: hold to deploy javelin");
         telemetry.addLine("RGB: yellow drive, green intake, purple launcher");
+        telemetry.addLine("RGB: cyan shooting mode");
         telemetry.addLine("RGB2 defense: red adjusting, orange hold, rainbow fight");
         telemetry.addLine("RGB2 green when launcher encoder holds shoot speed");
         telemetry.update();
     }
 
     private void addGatePocketTelemetry() {
-        if (gatePockets == null) {
-            telemetry.addData("Gate pocket", pocketLoadError == null ? "References unavailable" : pocketLoadError);
+        GatePocketVision.Reading reading = pollenCamera == null ? null : pollenCamera.gateReading();
+        if (reading == null) {
+            telemetry.addData("Gate pocket", pollenCamera == null ? "Camera unavailable" : pollenCamera.pocketStatus());
         } else {
-            GatePocketVision.Reading reading = gatePockets.reading();
             telemetry.addData("Gate angle (est.)", !GatePocketIndex.usable(reading, System.nanoTime()) ? "unknown: manual"
                     : Math.round(reading.phase * 10) / 10.0 + " deg");
             telemetry.addData("Gate pocket", reading.timestamp == 0 ? "Waiting for camera"

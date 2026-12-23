@@ -34,7 +34,7 @@ public final class BiobuzzMechanisms {
 
     public static double INTAKE_FEED_POWER = -1.0;
 
-    public static double SHOOT_CUTOFF_SECONDS = 24.0;
+    public static double SHOOT_CUTOFF_SECONDS = 28.0;
     public static double SWEEP_CUTOFF_SECONDS = 16.0;
     public static double BUMP_BACK_POWER = 0.28;
     public static double JOSTLE_POWER = 0.22;
@@ -161,15 +161,6 @@ public final class BiobuzzMechanisms {
      */
     public static double GARDEN_STUCK_SECONDS = 0.40;
 
-    /**
-     * Experimental camera indexing for the three gate paddles. Stays false until
-     * Gate Paddle Bench has been run on this robot. There is no measured angle
-     * error. Turning it on also stops Cycle from opening AprilTags on Webcam 1,
-     * because that camera watches the balls and the gate and the hub allows one
-     * portal per camera. Hive aim then uses Webcam 2.
-     */
-    public static boolean GATE_CAMERA_INDEX_ENABLED = false;
-
     /** How long a stationary frame may arrive before a pocket command. The gate stays stopped. */
     public static double GATE_CAMERA_SETTLE_SECONDS = 0.30;
 
@@ -181,12 +172,6 @@ public final class BiobuzzMechanisms {
 
     /** Consecutive known views of the next paddle before the bench or feed stops. */
     public static int GATE_CAMERA_DEBOUNCE_READS = 3;
-
-    /**
-     * Forward power while a camera index is explicitly enabled.
-     * Starting low speed, not a measured feed speed.
-     */
-    public static double GATE_CAMERA_INDEX_POWER = 0.20;
 
     /** Bench OpMode only. Starting low speed, not a measured stop point. */
     public static double GATE_BENCH_POWER = 0.20;

@@ -22,12 +22,11 @@ import org.firstinspires.ftc.teamcode.messages.ThreeDeadWheelInputsMessage;
 @Config
 public final class ThreeDeadWheelLocalizer implements Localizer {
     public static class Params {
-        // Placeholders for a 12 in left-to-right span and a back pod 6 in behind center.
-        // Left is +Y and forward is +X. Replace these with the AngularRampLogger results.
-        // Odometry Check reports straight, strafe, and 180 error. It does not write these.
-        public double par0YTicks = 6.0 / (48.0 / 24323.0);
+        // Tape: each parallel pod is 3.5 in from center, the perpendicular pod is 5.5 in behind center.
+        // Left is +Y and forward is +X. Convert each offset using its pod's default scale.
+        public double par0YTicks = 3.5 / AutoProfile.DEFAULT_FORWARD_IN_PER_TICK;
         public double par1YTicks = -par0YTicks;
-        public double perpXTicks = -6.0 / (48.0 / 24323.0);
+        public double perpXTicks = -5.5 / AutoProfile.DEFAULT_LATERAL_IN_PER_TICK;
 
         // Direction debugger: par0 and perp were already reversed, so leave them forward.
         public boolean par0Reversed = false;
@@ -40,12 +39,14 @@ public final class ThreeDeadWheelLocalizer implements Localizer {
     public final Encoder par0, par1, perp;
 
     public final double inPerTick;
+    private final double lateralInPerTick;
 
     private int lastPar0Pos, lastPar1Pos, lastPerpPos;
     private boolean initialized;
     private Pose2d pose;
 
-    public ThreeDeadWheelLocalizer(HardwareMap hardwareMap, double inPerTick, Pose2d initialPose) {
+    public ThreeDeadWheelLocalizer(HardwareMap hardwareMap, double inPerTick, double lateralInPerTick,
+            Pose2d initialPose) {
         // FL left pod, BR right pod, BL perpendicular pod. setDirection here flips the count only.
         par0 = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "FL")));
         par1 = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "BR")));
@@ -61,6 +62,7 @@ public final class ThreeDeadWheelLocalizer implements Localizer {
         }
 
         this.inPerTick = inPerTick;
+        this.lateralInPerTick = lateralInPerTick;
 
         FlightRecorder.write("THREE_DEAD_WHEEL_PARAMS", PARAMS);
 
@@ -99,22 +101,10 @@ public final class ThreeDeadWheelLocalizer implements Localizer {
         int par1PosDelta = par1PosVel.position - lastPar1Pos;
         int perpPosDelta = perpPosVel.position - lastPerpPos;
 
-        Twist2dDual<Time> twist = new Twist2dDual<>(
-                new Vector2dDual<>(
-                        new DualNum<Time>(new double[] {
-                                (PARAMS.par0YTicks * par1PosDelta - PARAMS.par1YTicks * par0PosDelta) / (PARAMS.par0YTicks - PARAMS.par1YTicks),
-                                (PARAMS.par0YTicks * par1PosVel.velocity - PARAMS.par1YTicks * par0PosVel.velocity) / (PARAMS.par0YTicks - PARAMS.par1YTicks),
-                        }).times(inPerTick),
-                        new DualNum<Time>(new double[] {
-                                (PARAMS.perpXTicks / (PARAMS.par0YTicks - PARAMS.par1YTicks) * (par1PosDelta - par0PosDelta) + perpPosDelta),
-                                (PARAMS.perpXTicks / (PARAMS.par0YTicks - PARAMS.par1YTicks) * (par1PosVel.velocity - par0PosVel.velocity) + perpPosVel.velocity),
-                        }).times(inPerTick)
-                ),
-                new DualNum<>(new double[] {
-                        (par0PosDelta - par1PosDelta) / (PARAMS.par0YTicks - PARAMS.par1YTicks),
-                        (par0PosVel.velocity - par1PosVel.velocity) / (PARAMS.par0YTicks - PARAMS.par1YTicks),
-                })
-        );
+        Twist2dDual<Time> twist = wheelTwist(PARAMS, inPerTick, lateralInPerTick,
+                new DualNum<>(new double[]{par0PosDelta, par0PosVel.velocity}),
+                new DualNum<>(new double[]{par1PosDelta, par1PosVel.velocity}),
+                new DualNum<>(new double[]{perpPosDelta, perpPosVel.velocity}));
 
         lastPar0Pos = par0PosVel.position;
         lastPar1Pos = par1PosVel.position;
@@ -122,5 +112,15 @@ public final class ThreeDeadWheelLocalizer implements Localizer {
 
         pose = pose.plus(twist.value());
         return twist.velocity().value();
+    }
+
+    static Twist2dDual<Time> wheelTwist(Params offsets, double inPerTick, double lateralInPerTick,
+            DualNum<Time> par0, DualNum<Time> par1, DualNum<Time> perp) {
+        double span = offsets.par0YTicks - offsets.par1YTicks;
+        DualNum<Time> turn = par0.minus(par1).div(span);
+        DualNum<Time> forward = par1.times(offsets.par0YTicks).minus(par0.times(offsets.par1YTicks)).div(span);
+        DualNum<Time> lateral = perp.minus(turn.times(offsets.perpXTicks));
+        return new Twist2dDual<>(new Vector2dDual<>(
+                forward.times(inPerTick), lateral.times(lateralInPerTick)), turn);
     }
 }

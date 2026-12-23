@@ -1,6 +1,9 @@
 # Straight-in Garden pickups
 
-Cycle aligns clear of the row and drives the running intake directly into each reachable pollen position. It backs out along the same line before moving sideways to the next position; it never sweeps pollen sideways or bumps the wall. Full is unchanged and remains the deliberate wall-bump comparison.
+For current detection, recovery, and pathing, see [Autonomous modes](biobuzz-auto.md).
+The throat-sensor pickup details below describe the original test design.
+
+Cycle shoots with the launcher facing the hive. The rear intake is mounted opposite the launcher, so it already faces the audience garden and the robot does not spin after the shot. It drives to each station, then rams the running intake straight into the pollen, including the corner against the left wall. It backs out along the same line before moving sideways to the next station. It does not sweep pollen sideways. Full is unchanged and remains the deliberate loading-zone wall slam.
 
 ## What the garden is
 
@@ -10,13 +13,15 @@ Manual section 9.3: a garden is about 23 inches by 2 inches, defined by the outs
 
 ## The pickup the code drives
 
-Red pickup heading is the rear-intake heading (`PI/2`) plus `GARDEN_HEADING_OFFSET_DEG`. The default 0 points the rear intake straight at the row. The field-normal push keeps this heading and the target x. Cycle skips pickups if this offset points the rear intake more than 15 degrees away from the row.
+Cycle uses Simple's x on the audience wall, plus `CYCLE_START_X_OFFSET_IN`. Its heading is `SWEEP_HEADING` (`PI/2`), not Simple's audience-facing heading (`-PI/2`). Heading `PI/2` points the launcher away from the audience, toward the hive. The rear intake points the other way, at the garden. Red pickup heading is that same heading plus `GARDEN_HEADING_OFFSET_DEG`. The default 0 keeps the shot heading and the pickup heading equal, so the lineup after the first shot is a drive, not a half-turn. The field-normal push keeps this heading and the target x. Cycle skips pickups if this offset points the rear intake more than 15 degrees away from the row. Blue adds half a turn and mirrors both axes.
 
-The red staging center is y = -55.27 with the nominal 18-inch body. Intake starts before each short push. The push uses nominal limits of 10 in/s and 15 in/s²; it never goes beyond the configured `GARDEN_PUSH_IN` maximum (6 inches) or the wall cap, whichever is reached first. With the default 3-inch minimum planned gap (`GARDEN_PASS_CLEARANCE_IN`), the nominal push ends at y = -60, only 4.73 inches from the staging line. The drive stops at that cap even with no sensor reading. The intake can remain on briefly without moving the drive.
+The red staging center is y = -55.27 with the nominal 18-inch body. The intake runs at full power through lineup and the push. The push uses the same limits as the rest of the route (50 in/s, 50 in/s² accel, 30 in/s² brake). There is no 10 in/s push cap. With `GARDEN_PASS_CLEARANCE_IN` at 0, the ram ends with the rear bumper on the audience wall and the center at y = -63, nine inches inside the wall. That stroke is 7.73 inches, inside the `GARDEN_PUSH_IN` maximum of 8 inches. Raising the clearance shortens the ram back into a standoff. The drive stops at that cap even with no sensor reading. The throat sensor still stops the advance as soon as pollen is in the throat, and the robot retracts on that line. The intake can remain on briefly at the cap without moving farther.
 
-`CYCLE_REAR_EXTENSION_IN` defaults to 0 because the actual projection from the bumper is not measured. Enter the largest real rear projection of the intake used in auto. The model expands the full-width rear envelope and its turn radius. Measure the actual reference point, front/rear/side projections, intake deflection and the reachable part of the staged balls. A larger modeled extension moves the robot center farther from the wall; it does not decrease the safety gap. If the intake cannot engage a ball from that standoff, the route has not demonstrated pickup.
+`CYCLE_REAR_EXTENSION_IN` defaults to 0 because the actual projection past the bumper is not measured. Enter the largest real rear projection of the intake used in auto. The model expands the full-width rear envelope and its turn radius, and it places the center so that projection meets the wall. A larger extension moves the center farther in; it does not drive the center past the wall. Measure the actual reference point, front/rear/side projections, and intake deflection before trusting the corner pose.
 
-The four nominal station centers are equally spaced at `GARDEN_STATION_SPACING_IN` (23/4 = 5.75 inches) around `GARDEN_CENTER_X`. This is a sketch of the staged pollen, not measured spacing or four guaranteed pickups. The default red positions at x ≈ -51.88 and -57.63 are reachable. The two nearest the side wall (x ≈ -63.38 and -69.13) are skipped because centered alignment would violate the side-wall gap. Blue uses the rotated positions. Verify the legal tape/staging locations and actual intake alignment; spacing alone cannot model an irregular row.
+The four nominal station centers are equally spaced at `GARDEN_STATION_SPACING_IN` (23/4 = 5.75 inches) around `GARDEN_CENTER_X`. This is a sketch of the staged pollen, not measured spacing. The default red positions at x ≈ -51.88 and -57.63 are centered, and the ram still drives those to y = -63. The two nearest the left wall (x ≈ -63.38 and -69.13) are no longer skipped. Both are rammed from the leftmost center that stays in the field, x = -63, flush with the left wall. The 18-inch body then runs from x = -72 to x = -54, so it overlaps both of those balls. Centering on x ≈ -69 would put the body through the side wall, so the planner will not do that. At the corner the center is (-63, -63): the body meets both walls and the reference point stays 9 inches inside each one. Blue uses the rotated positions, flush on the opposite side wall.
+
+Garden lineup, push, and retract may close the side gap and the audience gap to contact, with a 0.05 inch tolerance. A translation whose center would pass x = ±72 or y = ±72 is refused, and so is one that puts the body through a wall by more than that tolerance. Hive clearance is unchanged. The loading-zone park is unchanged: the body still stops 3 inches off that wall. Leaving the corner to park is allowed; ending the park on the wall is not.
 
 Collection stops at four held, including retained preloads. A sensed ball must enter and clear the throat to count. The robot stops advancing on first detection; a blocked throat or unavailable sensor makes the count uncertain and causes a live-pose retract and park. A timed-out push does not advance farther to find a ball.
 
@@ -26,9 +31,9 @@ Collection stops at four held, including retained preloads. A sensed ball must e
 
 These runs have not been done:
 
-1. Stage the pollen as required. Check the station coordinates, intake reach, minimum wall gaps and whether the push actually seats the ball without moving the other pollen off the row.
+1. Stage the pollen in the corner, against the left wall. Check that the ram meets those balls, that the center stays inside the field, and that a sensed ball stops the push before the retract.
 2. Repeat with preloads still onboard. Verify the count never exceeds four.
 3. Repeat with the throat sensor absent, then block it during a pickup. Confirm no pickup is attempted when it is absent, and a live-pose retract and park after a blocked throat.
-4. Time an empty push to the cap, a successful pickup, and an abort between the staging line and cap. Repeat on blue and include the parked partner cases.
+4. Time an empty push to the wall, a successful pickup, and an abort between the staging line and the wall. Repeat on blue and include the parked partner cases.
 
-Leave `MEASURED_GARDEN_SECONDS` at -1 until the revised sequence is timed. The route otherwise estimates the line-up and turn, push and retract, and sensor wait, and keeps park time in reserve.
+Leave `MEASURED_GARDEN_SECONDS` at -1 until the revised sequence is timed. The route otherwise estimates the line-up, push and retract, and sensor wait, and keeps park time in reserve.

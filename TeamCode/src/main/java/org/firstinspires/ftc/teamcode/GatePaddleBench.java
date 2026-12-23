@@ -317,7 +317,7 @@ public class GatePaddleBench extends LinearOpMode {
         telemetry.addData("Label", "%.0f  samples %d", labelDeg, calibration.samples().size());
         telemetry.addData("Order", orderText());
         telemetry.addData("Enabled", problems.isEmpty() ? "yes" : problems.get(0));
-        telemetry.addData("Match index", BiobuzzMechanisms.GATE_CAMERA_INDEX_ENABLED ? "ON" : "OFF until bench is proven");
+        telemetry.addData("Gate tracking", "Paddle bench only");
         telemetry.addData("Note", note);
         telemetry.addData("Pocket", seekNote);
         telemetry.addLine("Dpad moves ROI. Hold left bumper and dpad resizes.");

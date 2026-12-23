@@ -64,9 +64,13 @@ public final class AutoTuningStore {
                 AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG = profile.optDouble("SECOND_SHOT_HEADING_OFFSET_DEG", AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG);
                 AutoProfile.CYCLE_PREVIEW_FEED_SECONDS = profile.optDouble("CYCLE_PREVIEW_FEED_SECONDS", AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
                 AutoProfile.SPINUP_SECONDS = profile.optDouble("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
+                AutoProfile.GATE_FORWARD_BURSTS = profile.optInt("GATE_FORWARD_BURSTS", AutoProfile.GATE_FORWARD_BURSTS);
+                AutoProfile.GATE_FORWARD_BURST_SECONDS = profile.optDouble("GATE_FORWARD_BURST_SECONDS", AutoProfile.GATE_FORWARD_BURST_SECONDS);
+                AutoProfile.GATE_FORWARD_RECOVER_SECONDS = profile.optDouble("GATE_FORWARD_RECOVER_SECONDS", AutoProfile.GATE_FORWARD_RECOVER_SECONDS);
                 AutoProfile.GATE_TICK_ON_SECONDS = profile.optDouble("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
                 AutoProfile.GATE_TICK_OFF_SECONDS = profile.optDouble("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
                 AutoProfile.GATE_TICK_COUNT = profile.optInt("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
+                AutoProfile.GATE_TAIL_SECONDS = profile.optDouble("GATE_TAIL_SECONDS", AutoProfile.GATE_TAIL_SECONDS);
                 AutoProfile.BUMP_HOLD_SECONDS = profile.optDouble("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
                 AutoProfile.PARTY_UNTIL_SECONDS = profile.optDouble("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
             }
@@ -108,7 +112,6 @@ public final class AutoTuningStore {
                 BiobuzzMechanisms.TIP_ROLL_DEGREES = auto.optDouble("TIP_ROLL_DEGREES", BiobuzzMechanisms.TIP_ROLL_DEGREES);
                 BiobuzzMechanisms.MIN_CLUSTER_PERCENT = auto.optInt("MIN_CLUSTER_PERCENT", BiobuzzMechanisms.MIN_CLUSTER_PERCENT);
                 BiobuzzMechanisms.GARDEN_STUCK_SECONDS = auto.optDouble("GARDEN_STUCK_SECONDS", BiobuzzMechanisms.GARDEN_STUCK_SECONDS);
-                BiobuzzMechanisms.GATE_CAMERA_INDEX_ENABLED = auto.optBoolean("GATE_CAMERA_INDEX_ENABLED", BiobuzzMechanisms.GATE_CAMERA_INDEX_ENABLED);
             }
 
             JSONObject drive = root.optJSONObject("mecanumDrive");
@@ -177,9 +180,13 @@ public final class AutoTuningStore {
             profile.put("SECOND_SHOT_HEADING_OFFSET_DEG", AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG);
             profile.put("CYCLE_PREVIEW_FEED_SECONDS", AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
             profile.put("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
+            profile.put("GATE_FORWARD_BURSTS", AutoProfile.GATE_FORWARD_BURSTS);
+            profile.put("GATE_FORWARD_BURST_SECONDS", AutoProfile.GATE_FORWARD_BURST_SECONDS);
+            profile.put("GATE_FORWARD_RECOVER_SECONDS", AutoProfile.GATE_FORWARD_RECOVER_SECONDS);
             profile.put("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
             profile.put("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
             profile.put("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
+            profile.put("GATE_TAIL_SECONDS", AutoProfile.GATE_TAIL_SECONDS);
             profile.put("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
             profile.put("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
 
@@ -219,7 +226,6 @@ public final class AutoTuningStore {
             auto.put("TIP_ROLL_DEGREES", BiobuzzMechanisms.TIP_ROLL_DEGREES);
             auto.put("MIN_CLUSTER_PERCENT", BiobuzzMechanisms.MIN_CLUSTER_PERCENT);
             auto.put("GARDEN_STUCK_SECONDS", BiobuzzMechanisms.GARDEN_STUCK_SECONDS);
-            auto.put("GATE_CAMERA_INDEX_ENABLED", BiobuzzMechanisms.GATE_CAMERA_INDEX_ENABLED);
 
             MecanumDrive.Params p = MecanumDrive.PARAMS;
             JSONObject drive = new JSONObject();

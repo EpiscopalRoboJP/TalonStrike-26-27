@@ -1,6 +1,8 @@
 # Feeder prototype and fast four-ball feed
 
-Simple, Full, and Delay still use the alternating gate-tick volley in `BiobuzzAutoBase.shoot`. That path still reverses on odd ticks even when nothing is jammed. The cycle route uses `FastFeeder` instead. The hardware below has not been built or tested in this change. Hit rate and four-ball time have not been measured.
+For the current match feeder, see [Autonomous modes](biobuzz-auto.md). The
+throat-sensor feeder below is the original test design. The detector calibration
+and practice capture instructions still apply to the shared camera.
 
 ## Magazine
 

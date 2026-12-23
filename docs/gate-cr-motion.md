@@ -39,5 +39,7 @@ and the image change after release. `python -m vision.gate_phase SESSION
 the measured periods and black crossing times in that script.
 Recalibrate after changing camera position, servo, gearing or paint.
 
-The optional Auto camera feeder still requires its own calibration and
-throat confirmation. The TeleOp phase model does not enable it.
+The [autonomous feeder](biobuzz-auto.md) uses the same phase model and
+camera calibration. It advances one pocket at a time when phase is available
+and uses bounded forward bursts if it loses the camera. A motion fault still
+stops the gate and sends auto to park.

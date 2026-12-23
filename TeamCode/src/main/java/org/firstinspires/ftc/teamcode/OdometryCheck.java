@@ -97,10 +97,10 @@ public class OdometryCheck extends LinearOpMode {
         telemetry.addData("par0YTicks", pods.par0YTicks);
         telemetry.addData("par1YTicks", pods.par1YTicks);
         telemetry.addData("perpXTicks", pods.perpXTicks);
-        telemetry.addLine("Code pod offsets are placeholders. A saved hub file wins after restart.");
+        telemetry.addLine("Saved hub tuning overrides the default pod offsets on startup.");
         telemetry.addLine("This OpMode does not save. Do not type a guessed offset over the hub file.");
         telemetry.addLine("Straight length wrong: ForwardPushTest, then inPerTick.");
-        telemetry.addLine("Strafe length wrong: LateralRampLogger, then lateralInPerTick.");
+        telemetry.addLine("Strafe length wrong: LateralPushTuner, then lateralInPerTick.");
         telemetry.addLine("180 leaves an x/y shift: AngularRampLogger, then save that result.");
         telemetry.addLine("A: straight 48 in toward blue. Dpad right: strafe 48 in toward +Y.");
         telemetry.addLine("B: turn 180. Reposition to the mark before each button.");

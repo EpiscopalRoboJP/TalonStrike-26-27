@@ -11,7 +11,8 @@ import java.util.Random;
  * The hub's normal 500-2500 us range maps positions below 0.30 to off,
  * 0.30-0.70 through red to magenta, and above 0.70 to white.
  *
- * RGB shows what is moving, launcher first, then intake, then drive.
+ * RGB shows cyan for shooting mode; otherwise it shows what is moving,
+ * launcher first, then intake, then drive.
  * RGB2 is red while defense is adjusting, orange blink while holding,
  * a slow rainbow while being pushed, and green once the launcher is at shoot speed.
  * Party mode picks a new color for each light on its own.
@@ -27,6 +28,7 @@ public final class RgbIndicator {
     static final double ORANGE = 0.39;
     static final double YELLOW = 0.45;
     static final double GREEN = 0.50;
+    static final double CYAN = 0.55;
     static final double PURPLE = 0.66;
     static final double COLOR_MIN = 0.32;
     static final double COLOR_MAX = 0.69;
@@ -81,18 +83,33 @@ public final class RgbIndicator {
             boolean fighting,
             boolean launcherAtSpeed,
             boolean party) {
+        update(robotMoving, intakeMoving, launcherMoving, defenseMode, defenseHolding,
+                fighting, launcherAtSpeed, party, false);
+    }
+
+    public void update(
+            boolean robotMoving,
+            boolean intakeMoving,
+            boolean launcherMoving,
+            boolean defenseMode,
+            boolean defenseHolding,
+            boolean fighting,
+            boolean launcherAtSpeed,
+            boolean party,
+            boolean shootingMode) {
         long now = System.currentTimeMillis();
         if (party) {
             rollPartyColors(now, true);
-            rgbLabel = "rainbow";
+            rgbLabel = shootingMode ? "cyan shooting" : "rainbow";
             rgb2Label = "rainbow";
-            show(rgb, partyRgb, now, true, false);
+            show(rgb, shootingMode ? CYAN : partyRgb, now, true, false);
             show(rgb2, partyRgb2, now, false, false);
             return;
         }
 
-        rgbLabel = rgbLabel(launcherMoving, intakeMoving, robotMoving);
-        show(rgb, rgbPosition(launcherMoving, intakeMoving, robotMoving), now, true, false);
+        rgbLabel = shootingMode ? "cyan shooting" : rgbLabel(launcherMoving, intakeMoving, robotMoving);
+        show(rgb, shootingMode ? CYAN : rgbPosition(launcherMoving, intakeMoving, robotMoving),
+                now, true, false);
         applyRgb2(defenseMode, defenseHolding, fighting, launcherAtSpeed, now);
     }
 

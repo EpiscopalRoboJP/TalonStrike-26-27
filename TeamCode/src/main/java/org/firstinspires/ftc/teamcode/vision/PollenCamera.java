@@ -23,11 +23,15 @@ public final class PollenCamera {
     private final VisionPortal portal;
     private final PollenVisionProcessor processor;
     private final GateVisionProcessor gate;
+    private final GatePocketVision pockets;
+    private String pocketStatus = "References unavailable";
 
-    private PollenCamera(VisionPortal portal, PollenVisionProcessor processor, GateVisionProcessor gate) {
+    private PollenCamera(VisionPortal portal, PollenVisionProcessor processor, GateVisionProcessor gate,
+                         GatePocketVision pockets) {
         this.portal = portal;
         this.processor = processor;
         this.gate = gate;
+        this.pockets = pockets;
     }
 
     /** Ball camera only. TeleOp uses this and does not run the gate mask. */
@@ -36,12 +40,27 @@ public final class PollenCamera {
     }
 
     public static PollenCamera openIfConfigured(HardwareMap hardwareMap, PollenPracticeRecorder recorder) {
-        return openIfConfigured(hardwareMap, recorder, null);
+        return open(hardwareMap, false, recorder, true, null);
     }
 
-    public static PollenCamera openIfConfigured(HardwareMap hardwareMap, PollenPracticeRecorder recorder,
-                                                GatePocketVision pockets) {
-        return open(hardwareMap, false, recorder, true, pockets);
+    public static PollenCamera openMatch(HardwareMap hardwareMap, PollenPracticeRecorder recorder) {
+        File directory = AppUtil.getInstance().getSettingsFile(GatePocketVision.DIRECTORY);
+        GatePocketVision pockets = null;
+        String error = null;
+        if (directory.isDirectory()) {
+            try {
+                pockets = GatePocketVision.load(directory);
+            } catch (IOException | RuntimeException exception) {
+                error = exception.getMessage();
+            }
+        }
+        PollenCamera camera = open(hardwareMap, false, recorder, true, pockets);
+        if (camera == null && pockets != null) {
+            pockets.close();
+        } else if (camera != null && error != null) {
+            camera.pocketStatus = error;
+        }
+        return camera;
     }
 
     /**
@@ -86,7 +105,7 @@ public final class PollenCamera {
             }
             // Pollen draws overlays in place. All gate processing needs raw pixels.
             builder.addProcessor(processor);
-            return new PollenCamera(builder.build(), processor, gate);
+            return new PollenCamera(builder.build(), processor, gate, pockets);
         } catch (RuntimeException exception) {
             processor.close();
             if (gate != null) {
@@ -112,15 +131,33 @@ public final class PollenCamera {
         return processor.getResult();
     }
 
+    public PollenVisionProcessor.Reading pollenReading() {
+        return processor.reading();
+    }
+
+    public GatePocketVision.Reading gateReading() {
+        return pockets == null ? null : pockets.reading();
+    }
+
+    public String pocketStatus() {
+        return pocketStatus;
+    }
+
     public GateVisionProcessor gateProcessor() {
         return gate;
     }
 
     public void close() {
-        portal.close();
-        processor.close();
-        if (gate != null) {
-            gate.close();
+        try {
+            portal.close();
+        } finally {
+            processor.close();
+            if (gate != null) {
+                gate.close();
+            }
+            if (pockets != null) {
+                pockets.close();
+            }
         }
     }
 

@@ -63,12 +63,12 @@ public final class MecanumDrive {
                 RevHubOrientationOnRobot.UsbFacingDirection.FORWARD;
 
         // ForwardPushTest: 24323 ticks over the default 48 in push.
-        public double inPerTick = 48.0 / 24323.0;
+        public double inPerTick = AutoProfile.DEFAULT_FORWARD_IN_PER_TICK;
         // Measured with the dead-wheel debugger: the perpendicular pod logged
         // 63000 ticks crossing the 144 in field width flush against both walls.
         // An 18 in robot spans 18 in of that, so the pod traveled 126 in.
         // 126 / 63000 = 0.002. About 21% wider than the LateralRampLogger slope.
-        public double lateralInPerTick = 0.002;
+        public double lateralInPerTick = AutoProfile.DEFAULT_LATERAL_IN_PER_TICK;
         // Placeholder span between the drive wheels. Replace with the AngularRampLogger result.
         public double trackWidthTicks = AutoProfile.TRACK_WIDTH_IN / inPerTick;
 
@@ -89,7 +89,7 @@ public final class MecanumDrive {
         // path controller gains
         public double axialGain = 2.0;
         public double lateralGain = 2.0;
-        public double headingGain = 2.0; // shared with turn
+        public double headingGain = 4.0; // shared with turn. Raised from 2 after a 180 finished about 20 deg short.
 
         public double axialVelGain = 0.0;
         public double lateralVelGain = 0.0;
@@ -272,7 +272,7 @@ public final class MecanumDrive {
 
         voltageSensor = hardwareMap.voltageSensor.iterator().next();
 
-        localizer = new ThreeDeadWheelLocalizer(hardwareMap, PARAMS.inPerTick, pose);
+        localizer = new ThreeDeadWheelLocalizer(hardwareMap, PARAMS.inPerTick, PARAMS.lateralInPerTick, pose);
 
         FlightRecorder.write("MECANUM_PARAMS", PARAMS);
     }

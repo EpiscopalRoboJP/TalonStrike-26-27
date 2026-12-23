@@ -21,6 +21,9 @@ import com.acmerobotics.roadrunner.Vector2d;
  *   BiobuzzAutoDelay   far wall, rainbow, one volley, slam park.
  *   BiobuzzAutoCycle   separate test route. Hive-safe corridor, then a direct
  *                      pose in the official loading zone. No wall slam.
+ *   BiobuzzAutoPark    half a tile forward, then right into the loading zone.
+ *                      D1 faces up-field and reaches the blue zone. C6 is that
+ *                      start turned 180 degrees and reaches the red zone.
  *
  * The tile-sized LOAD_ZONE_* box is the old model kept for the slam routes.
  * The scoring volume is the manual loading zone: about 23 by 11 inches,
@@ -42,7 +45,9 @@ public final class AutoProfile {
     public static final double MAX_PROFILE_ACCEL = 50.0;
     public static final double MAX_ANG_VEL = Math.PI;
     public static final double MAX_ANG_ACCEL = Math.PI;
-    public static final double TRACK_WIDTH_IN = 12.0;
+    public static final double TRACK_WIDTH_IN = 10.0;
+    public static final double DEFAULT_FORWARD_IN_PER_TICK = 48.0 / 24323.0;
+    public static final double DEFAULT_LATERAL_IN_PER_TICK = 0.002;
 
     // ---------------------------------------------------------------------
     // Field geometry
@@ -58,7 +63,11 @@ public final class AutoProfile {
     /** Back-facing intake is half the robot wide. */
     public static final double INTAKE_WIDTH_IN = ROBOT_IN / 2.0;
 
-    /** Heading that points the back-mounted intake at the audience wall. */
+    /**
+     * Points the back-mounted intake at the audience wall. The launcher is
+     * opposite the intake, so this same heading faces the hive. Cycle shoots
+     * and collects here. Full still turns to it only for the audience sweep.
+     */
     public static final double SWEEP_HEADING = Math.PI / 2.0;
 
     // ---------------------------------------------------------------------
@@ -77,6 +86,22 @@ public final class AutoProfile {
      */
     public static Pose2d startOtherWall() {
         return new Pose2d(START.position.x, WALL_FLUSH_IN, START.heading.toDouble());
+    }
+
+    /**
+     * Center of tile D1, facing up-field. Forward is away from the audience and
+     * the robot's right points at the blue wall.
+     */
+    public static Pose2d parkStartD1() {
+        return new Pose2d(TILE_IN / 2.0, -2.5 * TILE_IN, Math.PI / 2.0);
+    }
+
+    /**
+     * Center of tile C6. This is {@link #parkStartD1()} rotated 180 degrees, so
+     * the robot faces the audience and its right points at the red wall.
+     */
+    public static Pose2d parkStartC6() {
+        return new Pose2d(-TILE_IN / 2.0, 2.5 * TILE_IN, -Math.PI / 2.0);
     }
 
     /** How long the delay route sits in rainbow lights before the volley. */
@@ -141,22 +166,28 @@ public final class AutoProfile {
      */
     public static double GARDEN_CENTER_X = -60.5;
 
-    /** Minimum planned gap between the modeled intake envelope and the Garden wall. */
-    public static double GARDEN_PASS_CLEARANCE_IN = 3.0;
+    /**
+     * Gap between the rear envelope and the audience wall at the end of a garden
+     * ram. 0 puts the bumper on the wall. The robot center stays in the field.
+     */
+    public static double GARDEN_PASS_CLEARANCE_IN = 0.0;
 
     /** Nominal centers about GARDEN_CENTER_X, not measured ball spacing. */
     public static double GARDEN_STATION_SPACING_IN = GARDEN_LENGTH_IN / 4.0;
 
-    /** Maximum straight pickup stroke from the staging line; wall geometry may shorten it. */
-    public static double GARDEN_PUSH_IN = 6.0;
+    /**
+     * Maximum straight pickup stroke from the staging line. Eight inches reaches
+     * a flush audience ram from the staging line; the wall still ends it early.
+     */
+    public static double GARDEN_PUSH_IN = 8.0;
 
     /** Measured projection behind the nominal rear bumper; zero models only the body. */
     public static double CYCLE_REAR_EXTENSION_IN = 0.0;
 
     /**
-     * Added to the rear-intake heading. 0 keeps the back of the robot toward the
-     * audience, which is a half-turn from the shot heading. Use 180 only after a
-     * front intake exists that faces the garden without that turn.
+     * Added to the rear-intake heading. 0 matches the cycle shot: the intake is
+     * opposite the launcher, so it already faces the garden and no half-turn is
+     * required. A large offset that points the rear away from the row is skipped.
      */
     public static double GARDEN_HEADING_OFFSET_DEG = 0.0;
 
@@ -218,9 +249,16 @@ public final class AutoProfile {
     // ---------------------------------------------------------------------
 
     public static double SPINUP_SECONDS = 1.5;
-    public static double GATE_TICK_ON_SECONDS = 0.3;
-    public static double GATE_TICK_OFF_SECONDS = 0.3;
+    /** One-second forward bursts before the pulse loop. Five bursts are five seconds of feed. */
+    public static int GATE_FORWARD_BURSTS = 5;
+    public static double GATE_FORWARD_BURST_SECONDS = 1.0;
+    /** Gate stays shut between those bursts so the launcher can come back up to speed. */
+    public static double GATE_FORWARD_RECOVER_SECONDS = 0.5;
+    public static double GATE_TICK_ON_SECONDS = 0.45;
+    public static double GATE_TICK_OFF_SECONDS = 0.45;
     public static int GATE_TICK_COUNT = 15;
+    /** Forward gate run after the pulse loop. */
+    public static double GATE_TAIL_SECONDS = 2.0;
 
     /** Both autos idle in party colors until this many seconds have elapsed. */
     public static double PARTY_UNTIL_SECONDS = 30.0;
@@ -235,7 +273,10 @@ public final class AutoProfile {
      */
     public static double shootSeconds() {
         return SPINUP_SECONDS
-                + Math.max(0, GATE_TICK_COUNT) * (GATE_TICK_ON_SECONDS + GATE_TICK_OFF_SECONDS);
+                + Math.max(0, GATE_FORWARD_BURSTS)
+                    * (Math.max(0, GATE_FORWARD_BURST_SECONDS) + Math.max(0, GATE_FORWARD_RECOVER_SECONDS))
+                + Math.max(0, GATE_TICK_COUNT) * (GATE_TICK_ON_SECONDS + GATE_TICK_OFF_SECONDS)
+                + Math.max(0, GATE_TAIL_SECONDS);
     }
 
     // ---------------------------------------------------------------------
@@ -342,6 +383,53 @@ public final class AutoProfile {
 
     public static Pose2d clearanceParkPose() {
         return clearanceParkPose(START);
+    }
+
+    /**
+     * Half a tile straight ahead of a Park start. Heading stays put.
+     * From D1 this is +12 in y. From C6 this is -12 in y, off the far wall.
+     */
+    public static Pose2d parkHalfTilePose(Pose2d start) {
+        return offset(start, TILE_IN / 2.0, 0.0);
+    }
+
+    /**
+     * The half-tile pose, then slid to the robot's right until the body overlaps
+     * that wall's loading zone and keeps {@link #WALL_CLEARANCE_IN} off the wall.
+     * D1 stops in the blue zone. C6 stops in the red zone. No wall slam.
+     */
+    public static Pose2d parkInZonePose(Pose2d start) {
+        Pose2d lifted = parkHalfTilePose(start);
+        double wallSign = Math.sin(lifted.heading.toDouble()) >= 0.0 ? 1.0 : -1.0;
+        double centerX = wallSign * (HALF_FIELD_IN - WALL_CLEARANCE_IN - ROBOT_IN / 2.0);
+        return new Pose2d(centerX, lifted.position.y, lifted.heading.toDouble());
+    }
+
+    /**
+     * True when {@link #parkInZonePose} overlaps the loading zone on the robot's
+     * right and the body is off that wall. Geometry check only.
+     */
+    public static boolean parkInZoneOverlaps(Pose2d start) {
+        Pose2d park = parkInZonePose(start);
+        double half = ROBOT_IN / 2.0;
+        double wallSign = Math.sin(park.heading.toDouble()) >= 0.0 ? 1.0 : -1.0;
+        double zoneInner = wallSign * (HALF_FIELD_IN - LOADING_ZONE_DEPTH_IN);
+        double zoneOuter = wallSign * HALF_FIELD_IN;
+        double zoneMinX = Math.min(zoneInner, zoneOuter);
+        double zoneMaxX = Math.max(zoneInner, zoneOuter);
+        double zoneCenterY = -wallSign * LOADING_ZONE_CENTER_Y;
+        double zoneMinY = zoneCenterY - LOADING_ZONE_WIDTH_IN / 2.0;
+        double zoneMaxY = zoneCenterY + LOADING_ZONE_WIDTH_IN / 2.0;
+        double robotMinX = park.position.x - half;
+        double robotMaxX = park.position.x + half;
+        double robotMinY = park.position.y - half;
+        double robotMaxY = park.position.y + half;
+        boolean overlapsX = robotMinX < zoneMaxX && robotMaxX > zoneMinX;
+        boolean overlapsY = robotMinY < zoneMaxY && robotMaxY > zoneMinY;
+        boolean offWall = wallSign > 0.0
+                ? robotMaxX < HALF_FIELD_IN - 0.25
+                : robotMinX > -HALF_FIELD_IN + 0.25;
+        return overlapsX && overlapsY && offWall;
     }
 
     /**

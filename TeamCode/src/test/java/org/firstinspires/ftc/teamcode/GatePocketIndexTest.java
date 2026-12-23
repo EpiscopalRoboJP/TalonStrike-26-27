@@ -12,6 +12,30 @@ public class GatePocketIndexTest {
     }
 
     @Test
+    public void automaticIndexNeverJogsOnMissingPhase() {
+        GatePocketIndex index = new GatePocketIndex();
+        assertEquals(0, index.updateAutomatic(true, null, 1), 0);
+        assertEquals(GatePocketIndex.State.VISION_LOST, index.state());
+        assertTrue(index.updateAutomatic(true, sample(0, 2), 2) > 0);
+        assertEquals(GatePocketIndex.State.MOVING, index.state());
+        assertEquals(0, index.updateAutomatic(false, sample(0, 2), 300_000_000), 0);
+        assertEquals(GatePocketIndex.State.VISION_LOST, index.state());
+    }
+
+    @Test
+    public void automaticIndexOnlyConfirmsAfterSettling() {
+        GatePocketIndex index = new GatePocketIndex();
+        for (int i = 0; i <= 16; i++) {
+            long now = 1 + i * 100_000_000L;
+            assertTrue(index.updateAutomatic(i == 0, sample(i * 7, now), now) > 0);
+        }
+        assertEquals(0, index.updateAutomatic(false, sample(120, 1_700_000_001), 1_700_000_001), 0);
+        assertEquals(GatePocketIndex.State.SETTLING, index.state());
+        assertEquals(0, index.updateAutomatic(false, sample(120, 1_950_000_001), 1_950_000_001), 0);
+        assertEquals(GatePocketIndex.State.COMPLETE, index.state());
+    }
+
+    @Test
     public void fixedTargetsIgnorePreviousStopErrors() {
         for (int stop = 0; stop < 360; stop += 120) {
             for (double miss : new double[]{-9, -3.2, 0, 2.5, 9}) {

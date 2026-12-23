@@ -23,20 +23,28 @@ import java.util.concurrent.ExecutionException;
  * so the Driver Station camera stream shows them.
  */
 public class PollenVisionProcessor implements VisionProcessor {
+    public static final class Reading {
+        public final PollenVisionResult result;
+        public final long timestamp;
+
+        private Reading(PollenVisionResult result, long timestamp) {
+            this.result = result;
+            this.timestamp = timestamp;
+        }
+    }
+
     private final PollenDetector detector;
     private final PollenVisionConfig config;
     private final PollenCenterModel centerModel;
     private final ExecutorService worker;
     private Future<PollenVisionResult> pending;
-    private volatile long resultTime;
     private volatile boolean modelFailed;
     private long firstCapture;
     private long lastCenterUpdate;
     private long lastLog;
-    private volatile PollenVisionResult result = PollenVisionResult.empty();
+    private volatile Reading latest = new Reading(PollenVisionResult.empty(), 0);
     private volatile String error;
     private volatile boolean showMask;
-    private volatile boolean sawFrame;
     private boolean closed;
 
     public PollenVisionProcessor(PollenVisionConfig config) {
@@ -63,7 +71,7 @@ public class PollenVisionProcessor implements VisionProcessor {
     }
 
     public PollenVisionResult getResult() {
-        return result;
+        return latest.result;
     }
 
     public String getError() {
@@ -75,8 +83,14 @@ public class PollenVisionProcessor implements VisionProcessor {
      * An empty count is a real reading. A missing camera is not.
      */
     public boolean hasReading() {
-        long age = System.nanoTime() - resultTime;
-        return sawFrame && error == null && age >= 0 && age < 500_000_000L;
+        return reading() != null;
+    }
+
+    public Reading reading() {
+        Reading reading = latest;
+        long age = System.nanoTime() - reading.timestamp;
+        return reading.timestamp > 0 && error == null && age >= 0 && age < 500_000_000L
+                ? reading : null;
     }
 
     @Override
@@ -94,10 +108,8 @@ public class PollenVisionProcessor implements VisionProcessor {
                 processCenters(frame, captureTimeNanos);
                 return null;
             }
-            result = detector.process(frame, mask);
-            resultTime = captureTimeNanos;
+            latest = new Reading(detector.process(frame, mask), captureTimeNanos);
             error = null;
-            sawFrame = true;
         } catch (RuntimeException exception) {
             error = exception.getClass().getSimpleName() + ": " + exception.getMessage();
         }
@@ -114,9 +126,7 @@ public class PollenVisionProcessor implements VisionProcessor {
         }
         if (pending != null && pending.isDone()) {
             try {
-                result = pending.get();
-                resultTime = lastCenterUpdate;
-                sawFrame = true;
+                latest = new Reading(pending.get(), lastCenterUpdate);
                 error = null;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -139,8 +149,8 @@ public class PollenVisionProcessor implements VisionProcessor {
         }
         if (hasReading()) {
             Scalar color = new Scalar(0, 255, 255, 255);
-            drawCenters(frame, result.front, color);
-            drawCenters(frame, result.storage, color);
+            drawCenters(frame, latest.result.front, color);
+            drawCenters(frame, latest.result.storage, color);
         }
     }
 

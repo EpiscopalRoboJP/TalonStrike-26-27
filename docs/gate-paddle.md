@@ -1,5 +1,9 @@
 # Gate paddle camera
 
+This is the experimental paddle bench. The current match modes use the
+[shared TeleOp CR gate calibration](gate-cr-motion.md) instead. References
+below to the earlier Cycle configuration describe the original test design.
+
 The gate has three paddles, 120 degrees apart. One inner face is red, one is blue, and one is black. A single area can fit two angles, so the bench does not turn area into an angle with a line or a sine. It stores views you label, then refuses the pose when two of those views still fit.
 
 Color order is not assumed. The bench lists the paints in the order your labeled angles increase. Red, then blue, then black is only an example of the paint you have, not the direction the gate turns.
@@ -38,3 +42,84 @@ Match indexing uses the throat sensor for the ball. The camera only chooses the 
 - Check coast after the stop, and that a symmetric view with the gate already stopped stays unknown.
 - Time one pocket before raising `GATE_CAMERA_INDEX_POWER` or turning on `GATE_CAMERA_INDEX_ENABLED`.
 - Add `Webcam 2` and aim it at the hive before expecting tag aim and gate indexing in the same auto.
+
+## Positional servo sweep bench
+
+`Gate Servo Sweep` is a separate bench-only OpMode for the gate servo after it is
+reprogrammed for positional control (360 degree / multi-turn). It reads the same
+`"Gate"` hardware-map name as `Servo`, never as `CRServo`. Do not run the match
+OpModes or `Gate Paddle Bench` while the physical Gate servo is in positional
+mode; they still send continuous-rotation power.
+
+- Start commands 0 degrees. The mapping defaults to servo position 0.5 at
+  0 degrees, 360 degrees over 0.0..1.0, positive direction. Adjust
+  `gate_servo_axis.json` in the hub settings for a different programmer span or
+  soft limits.
+- Press `Y` at the red face-on pose to make the current position the new zero.
+  Press `X` to flip the direction. Both are saved to the hub.
+- Dpad left/right jogs by the selected step (left/right bumper change it);
+  dpad up/down jog 10 degrees. `B` captures one burst at the current pose.
+- `A` runs the full range in 10 degree steps, forward then back. To collect
+  denser calibration data, set Dashboard `GateServoBench.SWEEP_STEP_DEG` to
+  2 before starting a new sweep. Each pose
+  waits for the servo to settle, captures five frames from `Webcam 1`, and logs
+  the commanded angle next to every JPEG. `Back` pauses the sweep.
+- Each run writes `meta.json` and `sweep.csv` plus `pose_*.jpg` and
+  `manual_*.jpg` under a timestamped `gate_sweep_*` folder beside the hub
+  settings file. The CSV records signed and wrapped commanded angle, servo
+  position, frame index, timestamp, and JPEG name.
+
+### Fit and use the sweep model
+
+Keep the camera and lighting fixed. The model uses the spatial layout of
+color and edges in the 1280×720 image, including the shape of the black
+paddle. It compares views along the signed command range without joining
+the endpoints. It withholds estimates when the match is poor or ambiguous.
+
+```powershell
+adb pull /sdcard/FIRST/settings/gate_sweep_<timestamp> sweep
+.\.venv\Scripts\python.exe -m vision.paddle_sweep sweep --optimize --output gate_sweep_model.bin
+.\.venv\Scripts\python.exe vision\paddle_calibrate.py --sweep-model gate_sweep_model.bin --image sweep/pose_000_fwd_0.jpg
+adb push gate_sweep_model.bin /sdcard/FIRST/settings/gate_sweep_model.bin
+```
+
+Re-init `Gate Servo Sweep` to load the model. **Camera command-equivalent**
+reports which calibrated command the current image best matches. It does
+not control the servo. `--optimize` searches smoothing and edge weights and
+reports a comparison at separate command angles reserved before the search.
+The fit command also reports errors on the reverse leg
+and at held-out command angles. These measure command agreement, not shaft
+angle accuracy: verify the physical span and check intermediate poses with
+an independent angular reference before relying on a ±1–2° claim.
+
+For a post-install test, collect a fresh 2° sweep with the model loaded and
+score it with `python -m vision.paddle_sweep fresh-sweep --validate-model
+gate_sweep_model.bin`. This scores the saved frames without refitting.
+
+### Validating one-pocket moves with the CR servo
+
+The learned command range is not circular if the images at its two
+endpoints differ. For CR indexing, establish three physical pocket
+references 120° apart (shaft marks or an encoder) and verify the view
+as the gate crosses the full revolution. Reprogram and configure Gate
+as a `CRServo` before using `Gate Paddle Bench`. Measure repeated stops
+with an empty and loaded bay, including final position after coast.
+
+The match gate should advance once per button press and stop at the
+next calibrated pocket. Before enabling this in TeleOp or auto, verify
+fresh-frame detection, loss-of-view stop, timeout, and the final shaft
+angle. Use the throat sensor to verify that a ball actually left the
+bay; the gate position alone does not confirm a feed.
+
+In `BiobuzzTeleop`, Gamepad 2 D-pad Up requests the next pocket and
+Down requests the previous pocket. Holding a button does not repeat
+the move; pressing both cancels. If the starting pocket is unavailable,
+Up/Down use the original hold-to-move control until you release the
+button. If an index fails mid-move, the motor stops and the next press
+offers the same manual recovery. Telemetry distinguishes manual control
+from a camera-confirmed pocket stop.
+
+For this camera, install the three 1280×720 reference PNGs as
+`/sdcard/FIRST/settings/gate_pockets/pocket_1.png` through `pocket_3.png`,
+in positive servo rotation order. Verify the direction and repeated
+end positions before relying on the nominal 120° advance.

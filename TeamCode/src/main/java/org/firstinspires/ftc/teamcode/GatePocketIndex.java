@@ -4,9 +4,12 @@ import org.firstinspires.ftc.teamcode.vision.GatePocketVision;
 
 /** One bounded move per press; keeps the driving loop free during indexing and settling. */
 final class GatePocketIndex {
+    enum State { IDLE, MOVING, SETTLING, COMPLETE, VISION_LOST, FAULT }
+
     private static final long STALE_NANOS = 220_000_000L;
     private static final long MOVE_NANOS = 2_500_000_000L;
     private static final long SETTLE_NANOS = 220_000_000L;
+    static final double MAX_INDEX_SECONDS = (MOVE_NANOS + SETTLE_NANOS + STALE_NANOS) * 1e-9;
     private static final double CRUISE_POWER = .28;
     private static final double APPROACH_POWER = .16;
     private static final double APPROACH_DEG = 45;
@@ -25,6 +28,7 @@ final class GatePocketIndex {
     private long deadline;
     private long settleUntil;
     private String status = "Ready";
+    private State state = State.IDLE;
 
     static boolean usable(GatePocketVision.Reading reading, long now) {
         return reading != null && reading.phase >= 0 && reading.phase < 360
@@ -50,6 +54,7 @@ final class GatePocketIndex {
         rememberButtons(up, down);
         if (up && down) {
             manualDirection = 0;
+            state = State.IDLE;
             return finish("Cancelled");
         }
         if (manualDirection != 0) {
@@ -59,20 +64,36 @@ final class GatePocketIndex {
             manualDirection = 0;
             status = "Manual jog complete";
         }
+        return index(forward ? 1 : reverse ? -1 : 0, reading, now, true);
+    }
+
+    double updateAutomatic(boolean advance, GatePocketVision.Reading reading, long now) {
+        return index(advance ? 1 : 0, reading, now, false);
+    }
+
+    State state() {
+        return state;
+    }
+
+    private double index(int request, GatePocketVision.Reading reading, long now, boolean manualFallback) {
         boolean fresh = reading != null && reading.timestamp > 0
                 && now >= reading.timestamp && now - reading.timestamp <= STALE_NANOS;
         if (direction == 0) {
-            if (!forward && !reverse) {
+            if (request == 0) {
                 return 0;
             }
-            if (recoverManually || !usable(reading, now)) {
+            if (manualFallback && (recoverManually || !usable(reading, now))) {
                 status = recoverManually ? "Manual: recovering from failed index"
                         : "Manual: angle unavailable";
                 recoverManually = false;
-                manualDirection = forward ? 1 : -1;
+                manualDirection = request;
                 return manualDirection * BiobuzzMechanisms.GATE_POWER;
             }
-            direction = forward ? 1 : -1;
+            if (!usable(reading, now)) {
+                return fail("Gate angle unavailable", State.VISION_LOST);
+            }
+            direction = request;
+            state = State.MOVING;
             origin = reading.phase;
             target = targetFor(origin, direction);
             travel = (direction * (target - origin) + 360) % 360;
@@ -83,24 +104,26 @@ final class GatePocketIndex {
             status = "From " + Math.round(origin) + " to " + Math.round(target) + " deg";
         }
         if (!fresh) {
-            return fail("Camera stale; stopped");
+            return fail("Camera stale; stopped", State.VISION_LOST);
         }
         if (settleUntil != 0) {
             if (reading.timestamp >= settleUntil) {
                 double error = (reading.phase - target + 540) % 360 - 180;
-                if (Double.isNaN(error)) return fail("Stop not confirmed");
+                if (Double.isNaN(error)) return fail("Stop not confirmed", State.VISION_LOST);
                 // A measured miss is still a valid starting angle. Do not silently
                 // turn the next tap into a full-power jog for a small coast error.
                 String result = "Settled error " + Math.round(error * 100) / 100.0 + " deg";
                 if (Math.abs(error) > 10) return fail(result);
+                state = State.COMPLETE;
                 return finish(Math.abs(error) <= 2 ? result : result + " (outside tolerance)");
             }
-            return now >= settleUntil + STALE_NANOS ? fail("No fresh frame after stop") : 0;
+            return now >= settleUntil + STALE_NANOS
+                    ? fail("No fresh frame after stop", State.VISION_LOST) : 0;
         }
         if (now >= deadline) {
             return fail("Pocket not reached; stopped");
         }
-        if (Double.isNaN(reading.phase)) return fail("Phase lost; stopped");
+        if (Double.isNaN(reading.phase)) return fail("Phase lost; stopped", State.VISION_LOST);
         double progress = direction * ((reading.phase - origin + 540) % 360 - 180);
         double elapsed = (reading.timestamp - lastFrame) * 1e-9;
         if (elapsed < 0 || progress < -5 || progress < lastProgress - 6
@@ -116,6 +139,7 @@ final class GatePocketIndex {
         double coast = direction > 0 ? .065 : .075;
         if (progress + speed * ((now - reading.timestamp) * 1e-9 + coast) >= travel) {
             settleUntil = now + SETTLE_NANOS;
+            state = State.SETTLING;
             status = "Verifying " + Math.round(target) + " deg";
             return 0;
         }
@@ -127,7 +151,12 @@ final class GatePocketIndex {
     }
 
     private double fail(String message) {
+        return fail(message, State.FAULT);
+    }
+
+    private double fail(String message, State failure) {
         recoverManually = true;
+        state = failure;
         return finish(message + "; next press is manual");
     }
 
