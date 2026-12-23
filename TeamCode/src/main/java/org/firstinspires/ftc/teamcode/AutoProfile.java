@@ -245,20 +245,14 @@ public final class AutoProfile {
     public static double BUMP_HOLD_SECONDS = 0.35;
 
     // ---------------------------------------------------------------------
-    // Shot timing: launcher and intake run together while the gate ticks
+    // Shot timing: continuous paddle feed
     // ---------------------------------------------------------------------
 
     public static double SPINUP_SECONDS = 1.5;
-    /** One-second forward bursts before the pulse loop. Five bursts are five seconds of feed. */
-    public static int GATE_FORWARD_BURSTS = 5;
-    public static double GATE_FORWARD_BURST_SECONDS = 1.0;
-    /** Gate stays shut between those bursts so the launcher can come back up to speed. */
-    public static double GATE_FORWARD_RECOVER_SECONDS = 0.5;
-    public static double GATE_TICK_ON_SECONDS = 0.45;
-    public static double GATE_TICK_OFF_SECONDS = 0.45;
-    public static int GATE_TICK_COUNT = 15;
-    /** Forward gate run after the pulse loop. */
-    public static double GATE_TAIL_SECONDS = 2.0;
+    /** Preview/post-volley hold used by route sketches, not a measured feed time. */
+    public static double SHOOT_PREVIEW_FEED_SECONDS = 4.0;
+    /** Bounded forward feed when the pollen camera is unavailable. Starting default. */
+    public static double AUTO_TIMED_FEED_SECONDS = 1.0;
 
     /** Both autos idle in party colors until this many seconds have elapsed. */
     public static double PARTY_UNTIL_SECONDS = 30.0;
@@ -272,11 +266,7 @@ public final class AutoProfile {
      * wait, so it must match the tick loop in BiobuzzAutoBase.shoot.
      */
     public static double shootSeconds() {
-        return SPINUP_SECONDS
-                + Math.max(0, GATE_FORWARD_BURSTS)
-                    * (Math.max(0, GATE_FORWARD_BURST_SECONDS) + Math.max(0, GATE_FORWARD_RECOVER_SECONDS))
-                + Math.max(0, GATE_TICK_COUNT) * (GATE_TICK_ON_SECONDS + GATE_TICK_OFF_SECONDS)
-                + Math.max(0, GATE_TAIL_SECONDS);
+        return Math.max(0, SPINUP_SECONDS) + Math.max(0, SHOOT_PREVIEW_FEED_SECONDS);
     }
 
     // ---------------------------------------------------------------------

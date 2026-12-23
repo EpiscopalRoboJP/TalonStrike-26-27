@@ -42,7 +42,7 @@ final class GardenPass implements Action {
                 frontSince = now;
                 lastFrontFrame = sample.timestamp;
             }
-            if (now - frontSince >= FastFeeder.PASSAGE_TIMEOUT_NANOS) {
+            if (now - frontSince >= FastFeeder.CAMERA_LOSS_NANOS) {
                 stuck = storage == before && sample.timestamp > lastFrontFrame;
                 uncertain = !stuck;
                 return stop();

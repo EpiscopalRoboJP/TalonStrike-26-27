@@ -8,7 +8,7 @@ qualification is implied by the software changes.
 
 A run counts only on the taped official field. The loading zone is the manual size, about 23 by 11 inches including the tape, and Park is any overlap with that zone. Leave means the robot is no longer touching the perimeter wall. A hive tip is 20 points. A ball that entered the cell is not, by itself, an auto score.
 
-## Gate
+## Qualification gate
 
 At least 19 of 20 representative runs must earn both Leave and Park. The target is to be finished by 28 seconds. After stationary setup contact, no run may hit a wall, the hive, or the partner.
 
@@ -25,13 +25,14 @@ For each run record: battery voltage, the placement you used, pollen layout, par
 
 These are required in addition to the 20. They are not extra credit, and they are not part of the 19-of-20 count. Each one must end in the clearance park with no hive or partner contact. A tip is not required.
 
-- No pickup. Run with an empty garden, sensor installed. The pushes must stop at the wall-safe cap, retract, and skip the second volley. The note should say the intake was empty.
-- Pickup abort. Interrupt a push partway in (blocked throat or park reserve). Verify that it retracts from the actual pose before any side movement or turn.
-- Jam. Block the throat after the wheel is at speed. The gate may reverse once. It must not keep alternating, and the robot must park.
-- Slow spin. Use a battery or a dashboard power low enough that the encoder never enters the ready band. The gate must stay shut and the robot must park.
+- No pickup. Run with an empty garden, camera working. The pushes must stop at the wall-safe cap, retract, and skip the second volley. The note should say the intake was empty.
+- Pickup abort. Interrupt a push partway in (park reserve or blocked/lost camera count). Verify that it retracts from the actual pose before any side movement or turn.
+- Jam. Stop pollen movement in the bay after the wheel is ready. The paddle stays forward until `FEED_JAM_WINDOW_SECONDS`, attempts one bounded 2-inch recovery shake, and then either resumes on a counted drop or parks on an unchanged count or second jam. It must never reverse the paddle.
+- Slow spin. Use a battery or a dashboard power low enough that the encoder never enters the ready band. The paddle must stay stopped and the robot must park.
+- Camera loss. Cover or remove `Webcam 1` after the wheel is ready. The feed must switch to one bounded forward timed feed, mark the count unconfirmed, and park without Garden collection.
 - Late cycle. Start the route late, or set `AUTO_PLAN_DEADLINE_SECONDS` down for this test only, so the garden or the second feed does not fit. The robot must park instead of starting that action. Put the deadline back to 28 afterward. 28 is the target, not a measured cycle time.
 
-Also pull `sensor_color` from the active configuration for one run. The OpMode must start, the feed must not reverse, and it must skip the garden. Put the sensor back after.
+Also run one cycle with `pollen_centers.bin` installed and one without; both must start and show the active pollen detector on telemetry. Put the hub files back after.
 
 ## Comparison with Simple
 
@@ -50,11 +51,11 @@ Do these only after the red 20 and the fault tests. They have not been run eithe
 
 Leave these at their starting values until the procedure for each one has been done on this robot. The procedures are in `docs/biobuzz-baseline.md`, `docs/biobuzz-feeder.md`, and `docs/biobuzz-intake.md`.
 
-- `LAUNCHER_TARGET_TICKS_PER_SEC` stays 0 until Launcher Velocity Check shows a hitting speed.
-- `THROAT_BALL_MAX_INCHES` stays 1.5 until Color Sensor Test gives an empty reading and a ball reading.
-- Every `MEASURED_PARK_FROM_*` field, `MEASURED_GARDEN_SECONDS`, `MEASURED_RETURN_SECONDS`, and `MEASURED_FEED_SECONDS` stays -1 until a stopwatch run. Telemetry says `SKETCH` while they are -1.
+- `LAUNCHER_TARGET_TICKS_PER_SEC` stays 0 until Launcher Velocity Check shows a hitting speed. `LAUNCHER_TARGET_BAND`, `LAUNCHER_SPINUP_BAND`, the PID gains, `LAUNCHER_COUNT_BOOST_2/3/4`, and `LAUNCHER_COUNT_HOLD_SECONDS` are starting values until tuned from robot shots.
+- `FEED_JAM_WINDOW_SECONDS` (0.45) and `AUTO_TIMED_FEED_SECONDS` (1.0, capped at 2.0) are starting feed defaults, not measured timings.
+- Every `MEASURED_PARK_FROM_*_SECONDS`, `MEASURED_GARDEN_SECONDS`, and `MEASURED_RETURN_SECONDS` field stays -1 until a stopwatch run. Telemetry says `SKETCH` while they are -1. Do not treat `THROAT_*`, `TIP_*`, `AIM_BEARING_SIGN`, `MAX_AIM_CORRECTION_DEG`, `MIN_CLUSTER_PERCENT`, or `GARDEN_STUCK_SECONDS` as active feed calibration; they are legacy fields from the retired throat/AprilTag path.
+- Fresh surgical-tubing pollen captures and held-out validation have not been recorded; do not claim pollen-detection accuracy for the current camera view until they are.
 - Pod offsets stay whatever the hub file already has. Odometry Check does not write them. Do not type a guessed offset over that file.
-- `AIM_BEARING_SIGN`, `TIP_ROLL_DEGREES`, `MAX_AIM_CORRECTION_DEG`, and `MIN_CLUSTER_PERCENT` are starting vision heuristics. Flip the sign if the nudge turns the wrong way. Do not call them calibrated.
 - `WALL_CLEARANCE_IN`, `LOADING_ZONE_CENTER_Y`, and `GARDEN_CENTER_X` are nominal geometry. Replace them from a tape on the real lines if the lines are not where the field drawing in this repo puts them.
 
 MeepMeep can show the paths. It cannot pass this protocol.

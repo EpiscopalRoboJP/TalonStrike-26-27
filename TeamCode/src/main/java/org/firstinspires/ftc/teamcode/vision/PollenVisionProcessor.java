@@ -74,6 +74,17 @@ public class PollenVisionProcessor implements VisionProcessor {
         return latest.result;
     }
 
+    public String detectorSummary() {
+        if (centerModel != null && !modelFailed) {
+            return String.format("PCM1 threshold %.3f", centerModel.threshold());
+        }
+        if (centerModel != null) {
+            return "yellow fallback (center model failed)";
+        }
+        return String.format("yellow detector min area %.4f circularity %.2f",
+                config.minAreaFraction, config.minCircularity);
+    }
+
     public String getError() {
         return error;
     }

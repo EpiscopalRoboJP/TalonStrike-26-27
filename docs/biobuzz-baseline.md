@@ -4,7 +4,7 @@ Simple remains the match autonomous. This note is the procedure for checking tha
 
 ## What Simple still does
 
-Select the OpMode named Simple. It shoots the preload with the existing 15 gate ticks, backs off the audience wall, follows the hive-safe corridor at x = -40, drives flush into the red wall, then backs off. That slam is still the match route. Full and Delay use the same slam ending. The new clearance pose is not on those routes.
+Select the OpMode named Simple. It shoots the preload with the continuous full-power paddle feed (see [Autonomous modes](biobuzz-auto.md)), backs off the audience wall, follows the hive-safe corridor at x = -40, drives flush into the red wall, then backs off. That slam is still the match route. Full and Delay use the same slam ending. The new clearance pose is not on those routes.
 
 Film Simple on the real taped field before changing match selection:
 

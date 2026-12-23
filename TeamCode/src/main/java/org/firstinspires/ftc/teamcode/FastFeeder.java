@@ -1,30 +1,38 @@
 package org.firstinspires.ftc.teamcode;
 
-/** Stationary shot sequence. Only the shared gate controller can advance a pocket. */
+/** Continuous Auto feed: spin up, latch full-power forward, count visible exits. */
 final class FastFeeder {
-    enum Step { SPINUP, START_INDEX, INDEX, WAIT, SHAKE, VERIFY, TIMED_FEED, TIMED_RECOVER, COMPLETE, PARK }
+    enum Step { SPINUP, FEED, SHAKE, VERIFY, TIMED_FEED, COMPLETE, PARK }
 
-    static final long PASSAGE_TIMEOUT_NANOS = 750_000_000L;
     static final long SPINUP_TIMEOUT_NANOS = 2_500_000_000L;
+    static final long CAMERA_LOSS_NANOS = 750_000_000L;
     private final int limit;
     private Step step = Step.SPINUP;
     private long started;
+    private long lastCameraFresh;
     private PollenCount count;
-    private int beforeIndex;
-    private int advances;
+    private int lastVisible = -1;
+    private int exits;
+    private int limitReached;
     private boolean shook;
     private boolean timed;
+    private boolean verifyMoved;
     private String note = "waiting for wheel and pollen";
 
     FastFeeder(int limit, long now) {
         this.limit = Math.max(0, Math.min(limit, PollenCount.CAPACITY));
         started = now;
+        lastCameraFresh = now;
         count = new PollenCount(now);
     }
 
     boolean launcherOn() {
-        return step == Step.SPINUP || step == Step.START_INDEX || step == Step.INDEX
-                || step == Step.WAIT || step == Step.TIMED_FEED || step == Step.TIMED_RECOVER;
+        return step == Step.SPINUP || step == Step.FEED
+                || step == Step.VERIFY || step == Step.TIMED_FEED;
+    }
+
+    boolean paddleOn() {
+        return step == Step.FEED || step == Step.TIMED_FEED;
     }
 
     boolean timed() {
@@ -32,108 +40,124 @@ final class FastFeeder {
     }
 
     static double timedFeedSeconds() {
-        double seconds = AutoProfile.GATE_FORWARD_BURST_SECONDS;
+        double seconds = AutoProfile.AUTO_TIMED_FEED_SECONDS;
         return Double.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 2.0) : 1.0;
-    }
-
-    static double timedRecoverySeconds() {
-        double seconds = AutoProfile.GATE_FORWARD_RECOVER_SECONDS;
-        return Double.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 2.0) : 0.5;
     }
 
     String note() {
         return note;
     }
 
-    Step update(long now, PollenCount.Sample sample, boolean launcherReady,
-            GatePocketIndex.State gate, boolean pocketFits) {
-        int visible = count.observe(now, sample);
+    Step update(long now, PollenCount.Sample sample, boolean launcherReady, boolean timeFits) {
+        if (!timeFits) {
+            return park("cutoff or park reserve");
+        }
+        boolean cameraFresh = sample != null && sample.fresh(now);
+        if (cameraFresh) {
+            lastCameraFresh = now;
+        }
+        count.observe(now, sample);
+        int visible = count.stableTotal();
         switch (step) {
             case SPINUP:
-                if (advances >= limit || visible == 0) {
-                    return advances == 0
-                            ? finish(Step.COMPLETE, limit == 0 ? "no preloads configured" : "storage reads empty")
-                            : complete();
+                if (limit == 0 || visible == 0) {
+                    return finish(Step.COMPLETE, limit == 0 ? "no preloads configured" : "visible total is empty");
                 }
                 if (now - started >= SPINUP_TIMEOUT_NANOS) {
-                    return park(visible < 0 ? "pollen count unavailable before feed" : "flywheel did not reach speed");
+                    return park("flywheel did not reach speed");
                 }
-                boolean cameraUnavailable = gate == GatePocketIndex.State.VISION_LOST
-                        || sample == null || !sample.fresh(now);
-                if (!timed && cameraUnavailable && now - started >= PASSAGE_TIMEOUT_NANOS) {
+                if (!timed && now - lastCameraFresh >= CAMERA_LOSS_NANOS) {
                     timed = true;
                     note = "camera unavailable; timed forward feed";
                 }
-                if (launcherReady && (timed || (visible > 0 && !cameraUnavailable))) {
-                    if (!pocketFits) {
-                        return park("insufficient time for another pocket");
-                    }
-                    beforeIndex = visible;
-                    advances++;
+                if (launcherReady) {
                     if (timed) {
                         started = now;
                         step = Step.TIMED_FEED;
                         note = "camera unavailable; timed forward feed";
-                    } else {
-                        step = Step.START_INDEX;
-                        note = "indexing next pocket";
+                    } else if (visible > 0) {
+                        lastVisible = visible;
+                        exits = 0;
+                        limitReached = 0;
+                        started = now;
+                        step = Step.FEED;
+                        note = "continuous feed forward";
                     }
                 }
                 break;
-            case START_INDEX:
-            case INDEX:
-                if (gate == GatePocketIndex.State.FAULT) {
-                    return park("gate index fault");
+            case FEED:
+                if (now - lastCameraFresh >= CAMERA_LOSS_NANOS) {
+                    timed = true;
+                    started = now;
+                    step = Step.TIMED_FEED;
+                    note = "camera unavailable; timed forward feed";
+                    break;
                 }
-                if (gate == GatePocketIndex.State.VISION_LOST) {
-                    // The commanded advance already counts against the cap. Do not
-                    // immediately give that pocket a second full rotation pulse.
-                    return timedFallback(now);
-                }
-                if (gate == GatePocketIndex.State.COMPLETE) {
-                    observeAfter(now, Step.WAIT);
-                    note = "waiting for pollen to clear";
-                } else {
-                    step = Step.INDEX;
+                if (visible >= 0) {
+                    if (lastVisible < 0) {
+                        lastVisible = visible;
+                        started = now;
+                    } else if (visible != lastVisible) {
+                        if (visible < lastVisible) {
+                            exits += lastVisible - visible;
+                        }
+                        lastVisible = visible;
+                        started = now;
+                        note = "continuous feed forward";
+                    }
+                    limitReached = exits >= this.limit || visible == 0 ? 1 : 0;
+                    if (limitReached == 1) {
+                        return complete();
+                    }
+                    long jamNanos = (long) Math.max(0.0,
+                            BiobuzzMechanisms.FEED_JAM_WINDOW_SECONDS * 1_000_000_000.0);
+                    if (launcherReady && visible > 0 && now - started >= jamNanos) {
+                        if (shook) {
+                            return park("pollen still stuck after shake");
+                        }
+                        shook = true;
+                        step = Step.SHAKE;
+                        note = "pollen stayed in bay; checking shake clearance";
+                        return step;
+                    }
                 }
                 break;
             case TIMED_FEED:
                 if ((now - started) * 1e-9 >= timedFeedSeconds()) {
-                    started = now;
-                    step = Step.TIMED_RECOVER;
-                    note = "timed gate recovery";
+                    return complete();
                 }
                 break;
-            case TIMED_RECOVER:
-                if ((now - started) * 1e-9 >= timedRecoverySeconds()) {
-                    if (advances >= limit) {
-                        return complete();
-                    }
-                    observeAfter(now, Step.SPINUP);
-                }
-                break;
-            case WAIT:
             case VERIFY:
-                if (sample == null || !sample.fresh(now)) {
-                    return step == Step.WAIT ? timedFallback(now) : park("lost pollen camera");
+                if (!cameraFresh) {
+                    return park("lost pollen camera");
                 }
-                if (visible >= 0 && visible < beforeIndex) {
-                    if (visible == 0 || advances >= limit) {
-                        return complete();
+                if (visible >= 0) {
+                    if (visible < lastVisible) {
+                        exits += lastVisible - visible;
+                        lastVisible = visible;
+                        verifyMoved = true;
+                    } else if (visible > lastVisible) {
+                        lastVisible = visible;
                     }
-                    // The same post-movement count seeds readiness for the next pocket.
-                    started = now;
-                    step = Step.SPINUP;
-                    note = "pollen moved, waiting for wheel";
-                } else if (now - started >= PASSAGE_TIMEOUT_NANOS) {
-                    if (step == Step.WAIT && visible == beforeIndex && !shook) {
-                        shook = true;
-                        step = Step.SHAKE;
-                        note = "pollen stayed in bay; checking shake clearance";
-                    } else {
-                        return park("pollen still stuck or count uncertain");
+                    if (verifyMoved) {
+                        if (limitReached == 1) {
+                            return complete();
+                        }
+                        if (exits >= limit || visible == 0) {
+                            limitReached = 1;
+                            return complete();
+                        }
+                        if (launcherReady) {
+                            started = now;
+                            step = Step.FEED;
+                            note = "shake cleared; continuous feed forward";
+                        }
+                    } else if (now - started >= CAMERA_LOSS_NANOS) {
+                        return park("pollen still stuck after shake");
                     }
                 }
+                break;
+            case SHAKE:
                 break;
             default:
                 break;
@@ -143,28 +167,19 @@ final class FastFeeder {
 
     void finishShake(long now, boolean completed) {
         if (completed) {
-            observeAfter(now, Step.VERIFY);
+            count = new PollenCount(now);
+            started = now;
+            verifyMoved = false;
+            step = Step.VERIFY;
             note = "checking pollen after shake";
         } else {
             park("shake unavailable or interrupted");
         }
     }
 
-    private void observeAfter(long now, Step next) {
-        started = now;
-        count = new PollenCount(now);
-        step = next;
-    }
-
-    private Step timedFallback(long now) {
-        timed = true;
-        observeAfter(now, Step.SPINUP);
-        note = "camera unavailable; timed forward feed";
-        return step;
-    }
-
     private Step complete() {
-        return finish(Step.COMPLETE, timed ? "timed volley finished; count unconfirmed" : "volley complete");
+        return finish(Step.COMPLETE,
+                timed ? "timed volley finished; count unconfirmed" : "volley complete");
     }
 
     private Step park(String reason) {
@@ -173,6 +188,7 @@ final class FastFeeder {
 
     private Step finish(Step result, String reason) {
         note = reason;
-        return step = result;
+        step = result;
+        return step;
     }
 }

@@ -64,13 +64,8 @@ public final class AutoTuningStore {
                 AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG = profile.optDouble("SECOND_SHOT_HEADING_OFFSET_DEG", AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG);
                 AutoProfile.CYCLE_PREVIEW_FEED_SECONDS = profile.optDouble("CYCLE_PREVIEW_FEED_SECONDS", AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
                 AutoProfile.SPINUP_SECONDS = profile.optDouble("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
-                AutoProfile.GATE_FORWARD_BURSTS = profile.optInt("GATE_FORWARD_BURSTS", AutoProfile.GATE_FORWARD_BURSTS);
-                AutoProfile.GATE_FORWARD_BURST_SECONDS = profile.optDouble("GATE_FORWARD_BURST_SECONDS", AutoProfile.GATE_FORWARD_BURST_SECONDS);
-                AutoProfile.GATE_FORWARD_RECOVER_SECONDS = profile.optDouble("GATE_FORWARD_RECOVER_SECONDS", AutoProfile.GATE_FORWARD_RECOVER_SECONDS);
-                AutoProfile.GATE_TICK_ON_SECONDS = profile.optDouble("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
-                AutoProfile.GATE_TICK_OFF_SECONDS = profile.optDouble("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
-                AutoProfile.GATE_TICK_COUNT = profile.optInt("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
-                AutoProfile.GATE_TAIL_SECONDS = profile.optDouble("GATE_TAIL_SECONDS", AutoProfile.GATE_TAIL_SECONDS);
+                AutoProfile.SHOOT_PREVIEW_FEED_SECONDS = profile.optDouble("SHOOT_PREVIEW_FEED_SECONDS", AutoProfile.SHOOT_PREVIEW_FEED_SECONDS);
+                AutoProfile.AUTO_TIMED_FEED_SECONDS = profile.optDouble("AUTO_TIMED_FEED_SECONDS", AutoProfile.AUTO_TIMED_FEED_SECONDS);
                 AutoProfile.BUMP_HOLD_SECONDS = profile.optDouble("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
                 AutoProfile.PARTY_UNTIL_SECONDS = profile.optDouble("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
             }
@@ -86,7 +81,7 @@ public final class AutoTuningStore {
                 BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS = auto.optDouble("SWEEP_CUTOFF_SECONDS", BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS);
                 BiobuzzMechanisms.BUMP_BACK_POWER = auto.optDouble("BUMP_BACK_POWER", BiobuzzMechanisms.BUMP_BACK_POWER);
                 BiobuzzMechanisms.JOSTLE_POWER = auto.optDouble("JOSTLE_POWER", BiobuzzMechanisms.JOSTLE_POWER);
-                BiobuzzMechanisms.GATE_REVERSE_SECONDS = auto.optDouble("GATE_REVERSE_SECONDS", BiobuzzMechanisms.GATE_REVERSE_SECONDS);
+
                 BiobuzzMechanisms.AUTO_PLAN_DEADLINE_SECONDS = auto.optDouble("AUTO_PLAN_DEADLINE_SECONDS", BiobuzzMechanisms.AUTO_PLAN_DEADLINE_SECONDS);
                 BiobuzzMechanisms.TIME_BUFFER_SECONDS = auto.optDouble("TIME_BUFFER_SECONDS", BiobuzzMechanisms.TIME_BUFFER_SECONDS);
                 BiobuzzMechanisms.MEASURED_PARK_FROM_SHOT_SECONDS = auto.optDouble("MEASURED_PARK_FROM_SHOT_SECONDS", BiobuzzMechanisms.MEASURED_PARK_FROM_SHOT_SECONDS);
@@ -95,10 +90,16 @@ public final class AutoTuningStore {
                 BiobuzzMechanisms.MEASURED_PARK_FROM_AIM_SECONDS = auto.optDouble("MEASURED_PARK_FROM_AIM_SECONDS", BiobuzzMechanisms.MEASURED_PARK_FROM_AIM_SECONDS);
                 BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC = auto.optDouble("LAUNCHER_TARGET_TICKS_PER_SEC", BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC);
                 BiobuzzMechanisms.LAUNCHER_TARGET_BAND = auto.optDouble("LAUNCHER_TARGET_BAND", BiobuzzMechanisms.LAUNCHER_TARGET_BAND);
-                BiobuzzMechanisms.FEED_RECOVERY_SECONDS = auto.optDouble("FEED_RECOVERY_SECONDS", BiobuzzMechanisms.FEED_RECOVERY_SECONDS);
+                BiobuzzMechanisms.LAUNCHER_SPINUP_BAND = auto.optDouble("LAUNCHER_SPINUP_BAND", BiobuzzMechanisms.LAUNCHER_SPINUP_BAND);
+                BiobuzzMechanisms.LAUNCHER_TARGET_KP = auto.optDouble("LAUNCHER_TARGET_KP", BiobuzzMechanisms.LAUNCHER_TARGET_KP);
+                BiobuzzMechanisms.LAUNCHER_TARGET_KI = auto.optDouble("LAUNCHER_TARGET_KI", BiobuzzMechanisms.LAUNCHER_TARGET_KI);
+                BiobuzzMechanisms.LAUNCHER_TARGET_KD = auto.optDouble("LAUNCHER_TARGET_KD", BiobuzzMechanisms.LAUNCHER_TARGET_KD);
+                BiobuzzMechanisms.LAUNCHER_INTEGRAL_LIMIT = auto.optDouble("LAUNCHER_INTEGRAL_LIMIT", BiobuzzMechanisms.LAUNCHER_INTEGRAL_LIMIT);
+                BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_2 = auto.optDouble("LAUNCHER_COUNT_BOOST_2", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_2);
+                BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_3 = auto.optDouble("LAUNCHER_COUNT_BOOST_3", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_3);
+                BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_4 = auto.optDouble("LAUNCHER_COUNT_BOOST_4", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_4);
+                BiobuzzMechanisms.LAUNCHER_COUNT_HOLD_SECONDS = auto.optDouble("LAUNCHER_COUNT_HOLD_SECONDS", BiobuzzMechanisms.LAUNCHER_COUNT_HOLD_SECONDS);
                 BiobuzzMechanisms.FEED_JAM_WINDOW_SECONDS = auto.optDouble("FEED_JAM_WINDOW_SECONDS", BiobuzzMechanisms.FEED_JAM_WINDOW_SECONDS);
-                BiobuzzMechanisms.FEED_PULSE_SECONDS = auto.optDouble("FEED_PULSE_SECONDS", BiobuzzMechanisms.FEED_PULSE_SECONDS);
-                BiobuzzMechanisms.FOUR_BALL_FEED_BUDGET_SECONDS = auto.optDouble("FOUR_BALL_FEED_BUDGET_SECONDS", BiobuzzMechanisms.FOUR_BALL_FEED_BUDGET_SECONDS);
                 BiobuzzMechanisms.THROAT_BALL_MAX_INCHES = auto.optDouble("THROAT_BALL_MAX_INCHES", BiobuzzMechanisms.THROAT_BALL_MAX_INCHES);
                 BiobuzzMechanisms.THROAT_DEBOUNCE_READS = auto.optInt("THROAT_DEBOUNCE_READS", BiobuzzMechanisms.THROAT_DEBOUNCE_READS);
                 BiobuzzMechanisms.TIP_PAUSE_SECONDS = auto.optDouble("TIP_PAUSE_SECONDS", BiobuzzMechanisms.TIP_PAUSE_SECONDS);
@@ -106,7 +107,6 @@ public final class AutoTuningStore {
                 BiobuzzMechanisms.BLUE_SIDE = auto.optBoolean("BLUE_SIDE", BiobuzzMechanisms.BLUE_SIDE);
                 BiobuzzMechanisms.MEASURED_GARDEN_SECONDS = auto.optDouble("MEASURED_GARDEN_SECONDS", BiobuzzMechanisms.MEASURED_GARDEN_SECONDS);
                 BiobuzzMechanisms.MEASURED_RETURN_SECONDS = auto.optDouble("MEASURED_RETURN_SECONDS", BiobuzzMechanisms.MEASURED_RETURN_SECONDS);
-                BiobuzzMechanisms.MEASURED_FEED_SECONDS = auto.optDouble("MEASURED_FEED_SECONDS", BiobuzzMechanisms.MEASURED_FEED_SECONDS);
                 BiobuzzMechanisms.AIM_BEARING_SIGN = auto.optDouble("AIM_BEARING_SIGN", BiobuzzMechanisms.AIM_BEARING_SIGN);
                 BiobuzzMechanisms.MAX_AIM_CORRECTION_DEG = auto.optDouble("MAX_AIM_CORRECTION_DEG", BiobuzzMechanisms.MAX_AIM_CORRECTION_DEG);
                 BiobuzzMechanisms.TIP_ROLL_DEGREES = auto.optDouble("TIP_ROLL_DEGREES", BiobuzzMechanisms.TIP_ROLL_DEGREES);
@@ -180,13 +180,8 @@ public final class AutoTuningStore {
             profile.put("SECOND_SHOT_HEADING_OFFSET_DEG", AutoProfile.SECOND_SHOT_HEADING_OFFSET_DEG);
             profile.put("CYCLE_PREVIEW_FEED_SECONDS", AutoProfile.CYCLE_PREVIEW_FEED_SECONDS);
             profile.put("SPINUP_SECONDS", AutoProfile.SPINUP_SECONDS);
-            profile.put("GATE_FORWARD_BURSTS", AutoProfile.GATE_FORWARD_BURSTS);
-            profile.put("GATE_FORWARD_BURST_SECONDS", AutoProfile.GATE_FORWARD_BURST_SECONDS);
-            profile.put("GATE_FORWARD_RECOVER_SECONDS", AutoProfile.GATE_FORWARD_RECOVER_SECONDS);
-            profile.put("GATE_TICK_ON_SECONDS", AutoProfile.GATE_TICK_ON_SECONDS);
-            profile.put("GATE_TICK_OFF_SECONDS", AutoProfile.GATE_TICK_OFF_SECONDS);
-            profile.put("GATE_TICK_COUNT", AutoProfile.GATE_TICK_COUNT);
-            profile.put("GATE_TAIL_SECONDS", AutoProfile.GATE_TAIL_SECONDS);
+            profile.put("SHOOT_PREVIEW_FEED_SECONDS", AutoProfile.SHOOT_PREVIEW_FEED_SECONDS);
+            profile.put("AUTO_TIMED_FEED_SECONDS", AutoProfile.AUTO_TIMED_FEED_SECONDS);
             profile.put("BUMP_HOLD_SECONDS", AutoProfile.BUMP_HOLD_SECONDS);
             profile.put("PARTY_UNTIL_SECONDS", AutoProfile.PARTY_UNTIL_SECONDS);
 
@@ -200,7 +195,6 @@ public final class AutoTuningStore {
             auto.put("SWEEP_CUTOFF_SECONDS", BiobuzzMechanisms.SWEEP_CUTOFF_SECONDS);
             auto.put("BUMP_BACK_POWER", BiobuzzMechanisms.BUMP_BACK_POWER);
             auto.put("JOSTLE_POWER", BiobuzzMechanisms.JOSTLE_POWER);
-            auto.put("GATE_REVERSE_SECONDS", BiobuzzMechanisms.GATE_REVERSE_SECONDS);
             auto.put("AUTO_PLAN_DEADLINE_SECONDS", BiobuzzMechanisms.AUTO_PLAN_DEADLINE_SECONDS);
             auto.put("TIME_BUFFER_SECONDS", BiobuzzMechanisms.TIME_BUFFER_SECONDS);
             auto.put("MEASURED_PARK_FROM_SHOT_SECONDS", BiobuzzMechanisms.MEASURED_PARK_FROM_SHOT_SECONDS);
@@ -209,10 +203,16 @@ public final class AutoTuningStore {
             auto.put("MEASURED_PARK_FROM_AIM_SECONDS", BiobuzzMechanisms.MEASURED_PARK_FROM_AIM_SECONDS);
             auto.put("LAUNCHER_TARGET_TICKS_PER_SEC", BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC);
             auto.put("LAUNCHER_TARGET_BAND", BiobuzzMechanisms.LAUNCHER_TARGET_BAND);
-            auto.put("FEED_RECOVERY_SECONDS", BiobuzzMechanisms.FEED_RECOVERY_SECONDS);
+            auto.put("LAUNCHER_SPINUP_BAND", BiobuzzMechanisms.LAUNCHER_SPINUP_BAND);
+            auto.put("LAUNCHER_TARGET_KP", BiobuzzMechanisms.LAUNCHER_TARGET_KP);
+            auto.put("LAUNCHER_TARGET_KI", BiobuzzMechanisms.LAUNCHER_TARGET_KI);
+            auto.put("LAUNCHER_TARGET_KD", BiobuzzMechanisms.LAUNCHER_TARGET_KD);
+            auto.put("LAUNCHER_INTEGRAL_LIMIT", BiobuzzMechanisms.LAUNCHER_INTEGRAL_LIMIT);
+            auto.put("LAUNCHER_COUNT_BOOST_2", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_2);
+            auto.put("LAUNCHER_COUNT_BOOST_3", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_3);
+            auto.put("LAUNCHER_COUNT_BOOST_4", BiobuzzMechanisms.LAUNCHER_COUNT_BOOST_4);
+            auto.put("LAUNCHER_COUNT_HOLD_SECONDS", BiobuzzMechanisms.LAUNCHER_COUNT_HOLD_SECONDS);
             auto.put("FEED_JAM_WINDOW_SECONDS", BiobuzzMechanisms.FEED_JAM_WINDOW_SECONDS);
-            auto.put("FEED_PULSE_SECONDS", BiobuzzMechanisms.FEED_PULSE_SECONDS);
-            auto.put("FOUR_BALL_FEED_BUDGET_SECONDS", BiobuzzMechanisms.FOUR_BALL_FEED_BUDGET_SECONDS);
             auto.put("THROAT_BALL_MAX_INCHES", BiobuzzMechanisms.THROAT_BALL_MAX_INCHES);
             auto.put("THROAT_DEBOUNCE_READS", BiobuzzMechanisms.THROAT_DEBOUNCE_READS);
             auto.put("TIP_PAUSE_SECONDS", BiobuzzMechanisms.TIP_PAUSE_SECONDS);
@@ -220,7 +220,6 @@ public final class AutoTuningStore {
             auto.put("BLUE_SIDE", BiobuzzMechanisms.BLUE_SIDE);
             auto.put("MEASURED_GARDEN_SECONDS", BiobuzzMechanisms.MEASURED_GARDEN_SECONDS);
             auto.put("MEASURED_RETURN_SECONDS", BiobuzzMechanisms.MEASURED_RETURN_SECONDS);
-            auto.put("MEASURED_FEED_SECONDS", BiobuzzMechanisms.MEASURED_FEED_SECONDS);
             auto.put("AIM_BEARING_SIGN", BiobuzzMechanisms.AIM_BEARING_SIGN);
             auto.put("MAX_AIM_CORRECTION_DEG", BiobuzzMechanisms.MAX_AIM_CORRECTION_DEG);
             auto.put("TIP_ROLL_DEGREES", BiobuzzMechanisms.TIP_ROLL_DEGREES);

@@ -13,7 +13,7 @@ public final class BiobuzzMechanisms {
     private BiobuzzMechanisms() {
     }
 
-    public static final double GATE_POWER = 0.5;
+    public static final double PADDLE_POWER = 1.0;
     public static final double JAVELIN_POWER = 1.0;
     public static final double MOVE_COMMAND = 0.02;
 
@@ -38,10 +38,6 @@ public final class BiobuzzMechanisms {
     public static double SWEEP_CUTOFF_SECONDS = 16.0;
     public static double BUMP_BACK_POWER = 0.28;
     public static double JOSTLE_POWER = 0.22;
-
-    // How long the gate runs backward on an alternating tick. Just a nudge to
-    // break a jam, not a full pulse.
-    public static double GATE_REVERSE_SECONDS = 0.10;
 
     /**
      * Cycle planning deadline. The promotion target is a finish by 28 seconds.
@@ -79,26 +75,26 @@ public final class BiobuzzMechanisms {
      */
     public static double LAUNCHER_TARGET_BAND = 0.08;
 
-    /** Pause after a ball leaves the throat. Starting default, not a measured recovery. */
-    public static double FEED_RECOVERY_SECONDS = 0.20;
+    /** Fraction below target where full-power spin-up hands off to the closed loop. */
+    public static double LAUNCHER_SPINUP_BAND = 0.25;
+    /** Starting PID trim for closed-loop speed hold; tune on the robot. */
+    public static double LAUNCHER_TARGET_KP = 0.0004;
+    public static double LAUNCHER_TARGET_KI = 0.0002;
+    public static double LAUNCHER_TARGET_KD = 0.00005;
+    /** Bound on accumulated speed error, in ticks/s * seconds. */
+    public static double LAUNCHER_INTEGRAL_LIMIT = 1500.0;
+    /** Starting count-tier power boosts. 0/1 use the voltage base. */
+    public static double LAUNCHER_COUNT_BOOST_2 = 0.04;
+    public static double LAUNCHER_COUNT_BOOST_3 = 0.08;
+    public static double LAUNCHER_COUNT_BOOST_4 = 0.13;
+    /** How long the last fresh stable count tier may survive missing readings. */
+    public static double LAUNCHER_COUNT_HOLD_SECONDS = 1.0;
 
     /**
-     * How long one forward pulse waits for a throat exit.
-     * Starting default, not a measured jam time.
+     * How long the paddle feed may sit on an unchanged visible total before
+     * attempting one shake recovery. Starting default, not a measured jam time.
      */
     public static double FEED_JAM_WINDOW_SECONDS = 0.45;
-
-    /**
-     * Forward pulse used only when sensor_color is absent.
-     * That mode cannot see a jam, so it does not reverse.
-     */
-    public static double FEED_PULSE_SECONDS = 0.25;
-
-    /**
-     * Planning budget for four feeds after the wheel is ready.
-     * The upgrade plan's initial target, not a measured feed time.
-     */
-    public static double FOUR_BALL_FEED_BUDGET_SECONDS = 4.0;
 
     /**
      * Throat distance at or below this counts as a ball.
@@ -129,12 +125,6 @@ public final class BiobuzzMechanisms {
     public static double MEASURED_RETURN_SECONDS = -1.0;
 
     /**
-     * Stopwatch seconds for one fast feed after the wheel is ready.
-     * Negative means not measured. The cycle then uses FOUR_BALL_FEED_BUDGET_SECONDS.
-     */
-    public static double MEASURED_FEED_SECONDS = -1.0;
-
-    /**
      * Sign applied to AprilTag bearing before it becomes a heading nudge.
      * -1 is the uncalibrated starting assumption (positive bearing turns clockwise).
      * Flip it on the field if the robot turns the wrong way. Do not treat it as tuned.
@@ -160,21 +150,6 @@ public final class BiobuzzMechanisms {
      * uncertain and the pass stops. Starting default, not a measured jam time.
      */
     public static double GARDEN_STUCK_SECONDS = 0.40;
-
-    /** How long a stationary frame may arrive before a pocket command. The gate stays stopped. */
-    public static double GATE_CAMERA_SETTLE_SECONDS = 0.30;
-
-    /**
-     * Bound on one camera-indexed pocket. Not a measured sector time.
-     * Hitting it stops the gate. The feed does not switch to a timed pulse.
-     */
-    public static double GATE_CAMERA_TIMEOUT_SECONDS = 1.50;
-
-    /** Consecutive known views of the next paddle before the bench or feed stops. */
-    public static int GATE_CAMERA_DEBOUNCE_READS = 3;
-
-    /** Bench OpMode only. Starting low speed, not a measured stop point. */
-    public static double GATE_BENCH_POWER = 0.20;
 
     public static boolean SAVE_TUNING_TO_HUB = false;
     public static boolean CLEAR_SAVED_TUNING = false;
@@ -250,6 +225,11 @@ public final class BiobuzzMechanisms {
     public static final class LauncherSpeedTracker {
         private double peakTicksPerSec;
         private long peakMs;
+
+        public void reset() {
+            peakTicksPerSec = 0.0;
+            peakMs = 0L;
+        }
 
         public boolean atShootSpeed(double commandedPower, double cap, double ticksPerSec) {
             boolean atCap = cap > 0.0

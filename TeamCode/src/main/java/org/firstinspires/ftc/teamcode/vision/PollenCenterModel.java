@@ -60,6 +60,10 @@ public final class PollenCenterModel implements AutoCloseable {
         }
     }
 
+    public float threshold() {
+        return threshold;
+    }
+
     public static PollenCenterModel load(File file) throws IOException {
         float[] weights = new float[KERNEL_COUNT * 25 + 1];
         try (DataInputStream input = new DataInputStream(new FileInputStream(file))) {

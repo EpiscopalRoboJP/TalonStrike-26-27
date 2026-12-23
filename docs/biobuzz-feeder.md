@@ -1,44 +1,64 @@
-# Feeder prototype and fast four-ball feed
+# Feeder reference and original prototype
 
-For the current match feeder, see [Autonomous modes](biobuzz-auto.md). The
-throat-sensor feeder below is the original test design. The detector calibration
-and practice capture instructions still apply to the shared camera.
+For current match behavior, controls, and calibration requirements, see
+[Controls](controls.md) and [Autonomous modes](biobuzz-auto.md). The match
+feeder now uses a continuous full-power `Gate` CR servo paddle with no
+indexing pockets or reverse pulses. The original throat-sensor prototype
+below is kept only as historical design context; its `GATE_POWER`,
+`FEED_RECOVERY_SECONDS`, `GATE_REVERSE_SECONDS`, `FEED_PULSE_SECONDS`,
+`FOUR_BALL_FEED_BUDGET_SECONDS`, `GATE_CAMERA_INDEX_ENABLED`, and throat-sensor
+gating are not used by the current match feed.
 
 ## Magazine
 
 Build a single-file magazine that holds four pollen and no more. G407 limits the robot to four scoring elements at once, and match setup puts exactly four preloads in contact with the robot.
 
 - Side guides tall enough that a ball cannot hop the queue when the robot strafe-stops.
-- A floor that feeds one ball at a time to the existing Gate continuous-rotation servo.
-- Keep the Gate as the indexer until a robot test shows it cannot separate balls. Do not add a second indexer motor on a drawing alone.
-- The gate's forward direction is the same sign `shoot` already uses (`GATE_POWER` positive). Reverse is negative.
+- A floor that feeds balls continuously to the existing `Gate` continuous-rotation servo paddle.
+- The paddle runs forward at `PADDLE_POWER` (1.0) while feeding; reverse is used only for manual D-pad jog, never by auto feed.
+- Do not add a second indexer motor on a drawing alone.
 
 If balls leave the robot cleanly and still miss the cell, stop changing the feeder. Fix hood angle, flywheel compression, and the shot pose first.
 
-## Throat sensor
+## Throat sensor (historical)
 
-Mount a REV Color Sensor V3 where one ball in the launcher throat passes its distance window, and an empty throat does not. The Robot Configuration name is `sensor_color`. That name is optional. If it is absent, auto still runs. The fast feed then uses a timed pulse, does not reverse, and does not trust the ball count.
+The original prototype used a REV Color Sensor V3 named `sensor_color` and
+`THROAT_BALL_MAX_INCHES` / `THROAT_DEBOUNCE_READS` to time a forward gate pulse
+and detect jams. The current match feeder does not read a throat sensor: it
+counts visible pollen from `Webcam 1` and uses the two-frame stable total of
+the launch chamber and storage bay. Those legacy fields still exist in tuning
+storage for old saved files, but changing them no longer changes match feed
+behavior.
 
-Keep the sensor inside the robot. It must not stick outside the starting volume or touch field elements or pollen in a way that would fail inspection. Confirm the mount against the current robot rules before the first event.
+If the sensor is mounted on the robot for another OpMode, keep it inside the
+robot so it does not stick outside the starting volume or touch field elements
+or pollen in a way that would fail inspection. Run `Color Sensor Test` only if
+you need to characterize that separate sensor.
 
-The starting threshold `THROAT_BALL_MAX_INCHES` is 1.5. That is not a measured throat distance.
+## Velocity and flywheel
 
-1. Run Color Sensor Test with the sensor named `sensor_color`.
-2. Record the distance with the throat empty.
-3. Hold one pollen in the sensing spot and record that distance.
-4. Set `THROAT_BALL_MAX_INCHES` between those two readings.
-5. `THROAT_DEBOUNCE_READS` starts at 2. Raise it only if the empty throat flickers present.
+The launcher hardware name remains `Laucher`. The flywheel is now closed-loop
+when `LAUNCHER_TARGET_TICKS_PER_SEC` is greater than 0: `FlywheelController`
+uses full power during spin-up, then holds the single calibrated target speed
+using the launcher encoder with the PID gains in `BiobuzzMechanisms`.
+`LAUNCHER_TARGET_BAND` is the ready band around the target, and the wheel must
+stay inside it for `LAUNCHER_SETTLE_MS` before reporting ready. Visible pollen
+count never changes the target; it only adds `LAUNCHER_COUNT_BOOST_2/3/4`
+(0.04/0.08/0.13 starting values) on top of the voltage-curve base for stable
+totals of 2, 3, and 4, with a 1.0 s holdover (`LAUNCHER_COUNT_HOLD_SECONDS`)
+from the last fresh reading.
 
-## Velocity
-
-The launcher hardware name remains `Laucher`. Power is still the voltage curve in `BiobuzzMechanisms`. The encoder is read with `getVelocity` and is not used to close the power loop.
-
-`LAUNCHER_TARGET_TICKS_PER_SEC` starts at 0. Zero is not a shot speed. While it is 0, "at speed" means the existing peak-hold tracker, and telemetry says `UNCALIBRATED peak-hold`.
+`LAUNCHER_TARGET_TICKS_PER_SEC` starts at 0. Zero is not a shot speed. While it
+is 0, the controller uses the voltage-curve base power and the existing
+peak-hold tracker; telemetry says `UNCALIBRATED peak-hold`. The PID gains,
+spin-up band, ready band, boost values and holdover are starting values, not
+measured tuning.
 
 1. Run Launcher Velocity Check.
 2. Hold A and shoot pollen into the upward cell from the pose you actually use.
 3. When the same ticks/s number keeps hitting, type that number into `LAUNCHER_TARGET_TICKS_PER_SEC`.
 4. `LAUNCHER_TARGET_BAND` starts at 0.08. The wheel is ready only inside that fraction of the target. Widen it if a hitting wheel sits just outside the band. Do not enter a target you have not read off this robot.
+5. Tune the PID gains and count boosts only from robot shots; do not treat the defaults as measured.
 
 The check OpMode does not save. Dashboard save still writes the hub file, so save only after the odometry fields on screen are the ones you mean to keep.
 
@@ -46,31 +66,24 @@ The check OpMode does not save. Dashboard save still writes the hub file, so sav
 
 Once the cycle calls `FastFeeder`:
 
-1. Spin at the voltage power for up to `SPINUP_SECONDS` (the existing 1.5 second default). If the encoder is not ready, the result is `SLOW_SPIN` and the cycle parks. The gate does not move.
-2. Feed at most four balls, and at most the staged preload count.
-3. Open the gate only while the encoder is ready. If speed drops, the gate stops.
-4. With the throat sensor, a ball counts when the reading goes present and then absent. The gate then stays shut for `FEED_RECOVERY_SECONDS` (starts at 0.20, not a measured recovery).
-5. If the throat stays blocked for `FEED_JAM_WINDOW_SECONDS` (starts at 0.45), the gate reverses once for `GATE_REVERSE_SECONDS` and tries that ball one more time. A second jam ends the feed. There is no alternating reverse on clean balls.
-6. If the throat never sees a ball, the result is `EMPTY` when nothing has exited, or `COMPLETE` when earlier balls did exit.
-7. Without the sensor, each ball is a forward pulse of `FEED_PULSE_SECONDS` (starts at 0.25) and the result is `COMPLETE_UNSENSED`. The cycle must not collect more pollen after that, because the remaining count is unknown.
-8. The four-ball budget starts when the wheel is ready. `FOUR_BALL_FEED_BUDGET_SECONDS` is 4. That is the plan's initial target, not a measured feed time. Exceeding it returns `BUDGET`.
-9. If a hive-cell detector is open and reports a tip, the gate pauses up to `TIP_PAUSE_SECONDS`. If the tip is still going, the result is `TIP`.
+1. Spin the flywheel up at full power to the calibrated target (or voltage-curve peak-hold when uncalibrated). If the encoder is invalid, or the wheel does not become ready within 2.5 s, the result is PARK and the paddle never moves. Telemetry shows whether the camera or counts are stale.
+2. With fresh pollen frames and a non-empty two-frame stable total, latch the paddle at continuous full-power forward (`PADDLE_POWER = 1.0`) only after the wheel reports ready.
+3. Each decrease in the stable total counts that many exits; the feed completes when cumulative exits reach the staged limit or the visible total reaches zero. Later count increases never restore a spent exit budget. There are no reverse pulses.
+4. If the visible total stays unchanged while still above zero for `FEED_JAM_WINDOW_SECONDS` (starts at 0.45 s), stop the shot and attempt one 2-inch out-and-back recovery shake if route clearance and time allow. Verify fresh frames after the shake: a decrease resumes feeding; an unchanged count or a second jam parks.
+5. If the camera is unavailable for 0.75 s, switch to one bounded forward timed feed (`AUTO_TIMED_FEED_SECONDS`, starts at 1.0 s, capped at 2.0 s), mark the exit count unconfirmed, and park afterward without Garden collection.
+6. `PRELOAD_COUNT` is the match setup limit (defaults to 4). Keep it at the number actually staged. A feed with zero visible pollen completes without moving the paddle.
+7. Feed timing is not calibrated: `FEED_JAM_WINDOW_SECONDS`, `AUTO_TIMED_FEED_SECONDS`, and the boost/PID values are starting defaults until measured on the robot.
 
 ## Tests that have not been run
 
 Run these on the robot before trusting the feeder. Record the clock and the hits. Do not write a result into the code until you have it.
 
-- Four preloads, sensor installed, target filled in from a hitting speed. Time from "wheel ready" to the fourth exit. The 4 second field is only a budget.
-- Count how many of those four enter the upward cell. That hit rate is not in the repository.
-- Block the throat on purpose. The gate may reverse once. It must then stop, not keep alternating.
-- Run with no pollen. The sensor path should return empty and not reverse.
-- Drop the battery or the power curve until the encoder never enters the band. The gate must stay shut.
-- Remove `sensor_color` from the configuration. The OpMode must still start. The feed result must be unsensed, with no reverse.
-- If the exits are clean and the cell misses, change hood, compression, or aim, and leave the gate sequence alone.
-
-## Gate camera
-
-The three painted paddles can be read by the ball camera. That path is off. `GATE_CAMERA_INDEX_ENABLED` stays false, and Cycle keeps the throat feed above, until Gate Paddle Bench has been run. See `docs/gate-paddle.md`. Turning the flag on does not replace the throat. If the camera then loses the paddle, the gate stops instead of using the timed pulse.
+- Four preloads, calibrated target filled in from a hitting speed. Time from "wheel ready" to the fourth exit; record hits into the upward cell.
+- Confirm `LAUNCHER_COUNT_BOOST_2/3/4` and PID gains with shots at 1, 2, 3 and 4 visible balls; retune only from measured shots.
+- Block pollen in the bay on purpose. The paddle must remain forward until the jam window, shake once, then either resume on a count drop or park on an unchanged count. It must never pulse in reverse.
+- Remove `Webcam 1` or cover it. The OpMode must still start; after the wheel is ready it must run one bounded forward timed feed, report unconfirmed counts, and park without Garden collection.
+- Use a low battery or low `FLYWHEEL_POWER_LOW` so the encoder never enters the ready band. The paddle must stay stopped and the robot must park.
+- If exits are clean and the cell misses, change hood, compression, or aim, and leave the paddle sequence alone.
 
 ## Pollen bay camera calibration
 
@@ -106,8 +119,7 @@ Review misses, false positives, and center error on the validation
 frames. To test a candidate without changing match code, push the JSON to
 `/sdcard/FIRST/settings/pollen_vision_bench.json` and re-init `Pollen Vision Test`.
 After live validation, the shared match config is
-`TeamCode/src/main/assets/pollen_vision.json`. Use the throat sensor to confirm
-each exit when testing feed sequencing based on bay position.
+`TeamCode/src/main/assets/pollen_vision.json`.
 
 The alternative center model scores the surrounding image pattern at each
 location. It can produce separate center estimates for touching balls and
@@ -122,6 +134,11 @@ Re-init `Pollen Vision Test` to see the learned centers. `B` toggles to the
 yellow-mask view for comparison. Use the same fixed 1280×720 camera view
 as the training captures. To check an individual capture on the laptop,
 run `python -m vision.pollen_centers --model pollen_centers.bin --image capture.png`.
+
+The repository's existing held-out validation is on captures from a previous
+setup; fresh captures with the surgical-tubing paddle/camera view are required
+before claiming accuracy for this hardware. Validate on layouts held out from
+training and report misses, false positives, and center error.
 
 ### Collect data during practice
 

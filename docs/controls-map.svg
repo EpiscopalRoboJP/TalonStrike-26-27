@@ -57,9 +57,9 @@
   <rect x="650" y="727" width="3" height="449" rx="1.5" fill="#e6edf2"/>
   <text x="690" y="761" class="control">LEFT STICK ↑ ↓</text><text x="960" y="761" class="detail">Intake in / out</text>
   <path d="M690 777 H1310" stroke="#edf1f4"/>
-  <text x="690" y="808" class="control">RIGHT STICK ↑ ↓</text><text x="960" y="808" class="detail">Flywheel speed / direction</text>
+  <text x="690" y="808" class="control">RIGHT STICK ↑ ↓</text><text x="960" y="808" class="detail">Hold for flywheel target speed</text>
   <path d="M690 824 H1310" stroke="#edf1f4"/>
-  <text x="690" y="855" class="control">D-PAD ↑ / ↓</text><text x="960" y="855" class="detail">Gate forward / back · hold</text>
+  <text x="690" y="855" class="control">D-PAD ↑ / ↓</text><text x="960" y="855" class="detail">Paddle forward / back · hold</text>
   <path d="M690 871 H1310" stroke="#edf1f4"/>
   <text x="690" y="902" class="control">D-PAD ←</text><text x="960" y="902" class="detail">Toggle shooting mode</text>
   <path d="M690 918 H1310" stroke="#edf1f4"/>
@@ -68,9 +68,9 @@
   <text x="690" y="996" class="control">BOTH TRIGGERS + →</text><text x="960" y="996" class="detail">Toggle rainbow party lights</text>
   <rect x="690" y="1022" width="620" height="130" rx="12" fill="#fff5e6"/>
   <text x="710" y="1050" class="control">SHOOTING MODE · RGB CYAN</text>
-  <text x="710" y="1077" class="note">Intake and flywheel run continuously; sticks are overridden.</text>
-  <text x="710" y="1100" class="note">Toggle off to return to stick control. Gate remains manual.</text>
-  <text x="710" y="1123" class="note">Release gate or javelin controls to stop those mechanisms.</text>
+  <text x="710" y="1077" class="note">Intake runs continuously; flywheel holds the calibrated target.</text>
+  <text x="710" y="1100" class="note">Paddle latches forward once flywheel is ready; D-pad jogs override.</text>
+  <text x="710" y="1123" class="note">Release paddle or javelin controls to stop those mechanisms.</text>
 
   <text x="65" y="1260" class="foot">Controller template: Grumbel / Open Clip Art Library, CC0 · commons.wikimedia.org/wiki/File:Xbox360_gamepad.svg</text>
   <text x="65" y="1285" class="foot">F310: use XInput (X) mode. Unlisted controls are unused. Test directions and lights on the robot.</text>

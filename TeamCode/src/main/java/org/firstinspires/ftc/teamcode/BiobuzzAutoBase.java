@@ -13,7 +13,6 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.teamcode.vision.GatePocketVision;
 import org.firstinspires.ftc.teamcode.vision.PollenCamera;
 import org.firstinspires.ftc.teamcode.vision.PollenVisionProcessor;
 
@@ -25,9 +24,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     private static final double POLLEN_CONFIRM_SECONDS = 0.5;
 
     private final ElapsedTime timer = new ElapsedTime();
-    private final BiobuzzMechanisms.LauncherSpeedTracker launcherSpeed =
-            new BiobuzzMechanisms.LauncherSpeedTracker();
-    private final GatePocketIndex gateIndex = new GatePocketIndex();
+    private final FlywheelController flywheel = new FlywheelController();
     private DcMotorEx launcher;
     private CRServo intake;
     private CRServo gate;
@@ -40,6 +37,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
     private double parkFloor = -1;
     private double launcherTicks;
     private boolean launcherReady;
+    private FlywheelController.Output flywheelOutput;
     private boolean shakeUsed;
     private long nextTelemetry;
     private String lastLoggedStage;
@@ -188,53 +186,42 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         FastFeeder feeder = new FastFeeder(limit, System.nanoTime());
         double cutoff = mode() == CycleRoute.Mode.DELAY ? AutoProfile.DELAY_SHOOT_CUTOFF_SECONDS
                 : BiobuzzMechanisms.SHOOT_CUTOFF_SECONDS;
-        double onePocket = GatePocketIndex.MAX_INDEX_SECONDS
-                + FastFeeder.PASSAGE_TIMEOUT_NANOS * 1e-9;
-        double measured = BiobuzzMechanisms.MEASURED_FEED_SECONDS;
-        if (measured > 0) {
-            onePocket = Math.max(onePocket, measured / PollenCount.CAPACITY);
-        }
         try {
+            long feedStart = System.nanoTime();
+            PollenCount feedCount = new PollenCount(feedStart);
             while (opModeIsActive() && timer.seconds() < cutoff && fits(0, pose())) {
-                PollenCount.Sample sample = pollen();
-                GatePocketVision.Reading gateFrame = camera == null ? null : camera.gateReading();
                 long now = System.nanoTime();
-                GatePocketIndex.State gateState = gateIndex.state();
-                double gatePower = 0;
-                if (gateState == GatePocketIndex.State.MOVING || gateState == GatePocketIndex.State.SETTLING) {
-                    gatePower = gateIndex.updateAutomatic(false, gateFrame, now);
-                    gateState = gateIndex.state();
-                } else if (gateState != GatePocketIndex.State.FAULT
-                        && !GatePocketIndex.usable(gateFrame, now)) {
-                    gateState = GatePocketIndex.State.VISION_LOST;
+                PollenCount.Sample sample = pollen();
+                feedCount.observe(now, sample);
+                int stableTotal = feedCount.stableTotal();
+                double voltage = BiobuzzMechanisms.readBatteryVoltage(hardwareMap);
+                double ticks = 0.0;
+                boolean encoderValid = true;
+                try {
+                    ticks = Math.abs(launcher.getVelocity());
+                    encoderValid = Double.isFinite(ticks);
+                } catch (RuntimeException exception) {
+                    encoderValid = false;
                 }
-                launcher.setPower(feeder.launcherOn() ? BiobuzzMechanisms.pollenPower(hardwareMap) : 0);
-                updateLauncher();
-                boolean timed = feeder.timed() || gateState == GatePocketIndex.State.VISION_LOST
-                        || sample == null || !sample.fresh(now);
-                double nextFeed = timed ? FastFeeder.timedFeedSeconds() + FastFeeder.timedRecoverySeconds()
-                        : onePocket;
-                FastFeeder.Step step = feeder.update(now, sample, launcherReady, gateState,
-                        fits(nextFeed, pose()) && timer.seconds() + nextFeed <= cutoff);
+                launcherTicks = ticks;
+                flywheelOutput = flywheel.update(now, feeder.launcherOn(), ticks, encoderValid,
+                        voltage, sample == null ? 0L : sample.timestamp, stableTotal);
+                launcher.setPower(flywheelOutput.power);
+                launcherReady = flywheelOutput.ready;
+                FastFeeder.Step step = feeder.update(now, sample, launcherReady, fits(0, pose()));
                 note = feeder.note();
                 if (step == FastFeeder.Step.COMPLETE || step == FastFeeder.Step.PARK) {
-                    if (gateIndex.state() == GatePocketIndex.State.FAULT) {
-                        note = gateIndex.status();
-                    }
                     // Without confirmed counts, skip Garden collection and park.
                     return step == FastFeeder.Step.COMPLETE && !feeder.timed();
                 }
-                if (step == FastFeeder.Step.START_INDEX) {
-                    gatePower = gateIndex.updateAutomatic(true, gateFrame, System.nanoTime());
-                } else if (step == FastFeeder.Step.TIMED_FEED) {
-                    gatePower = BiobuzzMechanisms.GATE_POWER;
-                } else if (step == FastFeeder.Step.SHAKE) {
+                if (step == FastFeeder.Step.SHAKE) {
                     stopShot();
                     boolean recovered = shake(cutoff) && CycleRoute.atPose(pose(), shot);
                     feeder.finishShake(System.nanoTime(), recovered);
                     stage = "feed";
+                } else {
+                    gate.setPower(feeder.paddleOn() ? BiobuzzMechanisms.PADDLE_POWER : 0.0);
                 }
-                gate.setPower(gatePower);
                 drive.updatePoseEstimate();
                 refreshFeedback();
                 idle();
@@ -261,7 +248,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
             Pose2d cap = CycleRoute.end(aligned, push);
             List<CycleRoute.Step> retract = route.retract(cap);
             double seconds = CycleMotion.sketchSeconds(lineup) + CycleMotion.sketchSeconds(push)
-                    + CycleMotion.sketchSeconds(retract) + FastFeeder.PASSAGE_TIMEOUT_NANOS * 1e-9;
+                    + CycleMotion.sketchSeconds(retract) + FastFeeder.CAMERA_LOSS_NANOS * 1e-9;
             if (!fits(Math.max(seconds, BiobuzzMechanisms.MEASURED_GARDEN_SECONDS),
                     CycleRoute.end(cap, retract))) {
                 note = "not enough time for another pickup";
@@ -331,7 +318,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
             return false;
         }
         List<CycleRoute.Step> steps = route.recoveryShake(pose());
-        double seconds = CycleMotion.sketchSeconds(steps) + FastFeeder.PASSAGE_TIMEOUT_NANOS * 1e-9;
+        double seconds = CycleMotion.sketchSeconds(steps) + FastFeeder.CAMERA_LOSS_NANOS * 1e-9;
         if (steps.isEmpty() || !fits(seconds, CycleRoute.end(pose(), steps))
                 || timer.seconds() + seconds >= cutoff) {
             return false;
@@ -413,13 +400,9 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         if (launcher != null) {
             launcher.setPower(0);
         }
+        flywheel.reset();
+        flywheelOutput = null;
         launcherReady = false;
-    }
-
-    private void updateLauncher() {
-        launcherTicks = Math.abs(launcher.getVelocity());
-        launcherReady = launcherSpeed.atShootSpeed(launcher.getPower(),
-                BiobuzzMechanisms.pollenPower(hardwareMap), launcherTicks);
     }
 
     private void updateTuning() {
@@ -449,7 +432,14 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
         }
         telemetry.addData("Auto time", "%.1f s", opModeIsActive() ? timer.seconds() : 0);
         telemetry.addData("Launcher", "%.2f power  %.0f ticks/s", launcher.getPower(), launcherTicks);
-        telemetry.addData("Gate", "%s (power %+.2f)", gateIndex.status(), gate.getPower());
+        if (flywheelOutput == null) {
+            telemetry.addData("Flywheel", "idle  target %.0f", Math.max(0.0, BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC));
+        } else {
+            telemetry.addData("Flywheel", "%s target %.0f count tier %d power %.2f ready %b",
+                    flywheelOutput.mode, flywheelOutput.target, flywheelOutput.boostTier,
+                    flywheelOutput.power, flywheelOutput.ready);
+        }
+        telemetry.addData("Paddle", "%+.2f", gate.getPower());
         PollenCount.Sample pollen = pollen();
         telemetry.addData("Pollen", pollen == null ? "no fresh reading"
                 : "front " + pollen.front + "  storage " + pollen.storage);
@@ -458,7 +448,7 @@ public abstract class BiobuzzAutoBase extends LinearOpMode {
                 Math.toDegrees(pose.heading.toDouble()));
         if (!stage.equals(lastLoggedStage) || !note.equals(lastLoggedNote)) {
             android.util.Log.i("BiobuzzAuto", mode() + " " + stage + ": " + note
-                    + "; flywheel=" + launcher.getPower() + " gate=" + gate.getPower()
+                    + "; flywheel=" + launcher.getPower() + " paddle=" + gate.getPower()
                     + "; storage=" + (pollen == null ? "unavailable" : pollen.storage));
             lastLoggedStage = stage;
             lastLoggedNote = note;

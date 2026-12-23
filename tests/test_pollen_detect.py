@@ -133,8 +133,8 @@ class PollenDetectTest(unittest.TestCase):
 
     def test_asset_file_loads(self):
         config = load_config(ASSET_CONFIG)
-        self.assertEqual(config["width"], 640)
-        self.assertEqual(config["height"], 480)
+        self.assertEqual(config["width"], 1280)
+        self.assertEqual(config["height"], 720)
         self.assertAlmostEqual(config["min_area_fraction"], 0.003)
         self.assertAlmostEqual(config["min_circularity"], 0.38)
         for key in ("name", "x", "y", "w", "h"):

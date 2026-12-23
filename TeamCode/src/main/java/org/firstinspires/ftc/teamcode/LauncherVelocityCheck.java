@@ -6,15 +6,14 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 /**
- * Shows the launcher encoder while the flywheel runs at the match power curve.
+ * Shows the launcher encoder while the shared flywheel controller runs.
  * Does not write LAUNCHER_TARGET_TICKS_PER_SEC. Copy a stable ticks/s value
  * from a shot that hits the upward cell. Leave the target at 0 until then.
  */
 @TeleOp(name = "Launcher Velocity Check", group = "TeamCode")
 public class LauncherVelocityCheck extends LinearOpMode {
     private DcMotorEx laucher;
-    private final BiobuzzMechanisms.LauncherSpeedTracker tracker =
-            new BiobuzzMechanisms.LauncherSpeedTracker();
+    private final FlywheelController controller = new FlywheelController();
 
     @Override
     public void runOpMode() {
@@ -26,7 +25,10 @@ public class LauncherVelocityCheck extends LinearOpMode {
         laucher.setPower(0);
 
         while (opModeInInit()) {
-            paint(0.0, false);
+            paint(new FlywheelController.Output(0, false,
+                    Math.max(0.0, BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC),
+                    -1, false, true, "idle"), 0.0);
+            sleep(20);
         }
         if (!opModeIsActive()) {
             laucher.setPower(0);
@@ -34,30 +36,32 @@ public class LauncherVelocityCheck extends LinearOpMode {
         }
 
         while (opModeIsActive()) {
-            double cap = BiobuzzMechanisms.pollenPower(hardwareMap);
             boolean running = gamepad1.a;
-            double power = running ? cap : 0.0;
-            laucher.setPower(power);
-            double ticks = Math.abs(laucher.getVelocity());
-            paint(ticks, running && ready(power, cap, ticks));
+            double ticks = 0.0;
+            boolean encoderValid = true;
+            try {
+                ticks = Math.abs(laucher.getVelocity());
+                encoderValid = Double.isFinite(ticks);
+            } catch (RuntimeException exception) {
+                encoderValid = false;
+            }
+            double voltage = BiobuzzMechanisms.readBatteryVoltage(hardwareMap);
+            FlywheelController.Output output = controller.update(System.nanoTime(),
+                    running, ticks, encoderValid, voltage, 0L, -1);
+            laucher.setPower(output.power);
+            paint(output, ticks);
+            sleep(20);
         }
         laucher.setPower(0);
+        controller.reset();
     }
 
-    private boolean ready(double power, double cap, double ticks) {
-        if (BiobuzzMechanisms.launcherTargetIsSet()) {
-            double target = BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC;
-            double band = Math.max(0.0, BiobuzzMechanisms.LAUNCHER_TARGET_BAND);
-            return ticks >= target * (1.0 - band) && ticks <= target * (1.0 + band);
-        }
-        return tracker.atShootSpeed(power, cap, ticks);
-    }
-
-    private void paint(double ticks, boolean ready) {
+    private void paint(FlywheelController.Output output, double ticks) {
         telemetry.addData("Hold A", "run launcher");
-        telemetry.addData("Power", "%.2f", laucher.getPower());
+        telemetry.addData("Power", "%.2f", output.power);
         telemetry.addData("Ticks/s", "%.0f", ticks);
-        telemetry.addData("Ready", ready);
+        telemetry.addData("Ready", output.ready);
+        telemetry.addData("Controller", "%s  target %.0f", output.mode, output.target);
         if (BiobuzzMechanisms.launcherTargetIsSet()) {
             telemetry.addData("Target", "%.0f band %.0f%%",
                     BiobuzzMechanisms.LAUNCHER_TARGET_TICKS_PER_SEC,
@@ -66,8 +70,8 @@ public class LauncherVelocityCheck extends LinearOpMode {
             telemetry.addData("Target", "UNCALIBRATED (0). Using peak-hold.");
         }
         telemetry.addLine("This OpMode does not save.");
-        telemetry.addLine("Shoot at the upward cell. When hits repeat, copy ticks/s");
-        telemetry.addLine("into LAUNCHER_TARGET_TICKS_PER_SEC on the dashboard.");
+        telemetry.addLine("Shoot at the upward cell with the physical paddle.");
+        telemetry.addLine("When hits repeat, copy ticks/s into LAUNCHER_TARGET_TICKS_PER_SEC.");
         telemetry.addLine("Leave 0 until that number comes from this robot.");
         telemetry.update();
     }
